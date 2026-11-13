@@ -155,8 +155,9 @@ async function main(): Promise<void> {
   const managementKey = loadManagementKey()
   const accounts = loadAccounts()
 
-  // 调试开关：FIXTURE_SNAPSHOT 指向一个 QuotaSnapshot JSON 文件时，所有账号直接返回这份快照，
-  // 不发任何对外请求 —— 便于不接 collector 先跟 T3 联调协议；正常路径（阶段 2 起）走 collector。
+  // 调试开关：FIXTURE_SNAPSHOT 指向一个 QuotaSnapshot JSON 文件时，所有账号直接返回这份快照
+  // （优先级最高，绕过 collector）；正常路径：按 account.collector 分发（copilot=fixture 替身 /
+  // manual=静态占位），阶段 3 在这层外包缓存 + single-flight。
   const fixturePath = process.env.FIXTURE_SNAPSHOT
   const resolveSnapshot: AppDeps['resolveSnapshot'] = fixturePath
     ? async () => JSON.parse(readFileSync(fixturePath, 'utf8')) as QuotaSnapshot

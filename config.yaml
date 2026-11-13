@@ -1,37 +1,33 @@
 # 账号配置：这里的账号会出现在 T3 的 Usage → Limits（docs/PLAN.md §4.3 AccountConfig）。
 # credentialEnv 只写【环境变量名】，真实密钥放 .env / shell 环境变量，不进仓库。
-#
-# provider：xai | claude | codex —— 决定 T3 卡片分组和它请求的 url 形状（本期只做 xai）
-# collector：阶段 2 起按名字分发到具体上游 adapter；阶段 1 全部未实现，api-call 一律 502
+# collector 可用值：copilot（阶段 2 用 fixture 替身，阶段 4 接真实上游）/ manual（静态占位）
 accounts:
-  # 阶段 1 真机验证：两个示例账号分别借 claude 壳和 xai 壳，一次验证两种编码形状的 T3 渲染。
-  # FIXTURE_SNAPSHOT 模式下：claude 壳 → Session 剩 80% + Weekly 剩 45%；xai 壳 → Monthly 剩 57.5%。
-  - id: xai-demo
-    label: 示例 · 额度桥
+  # GitHub Copilot：数据源已确认（PLAN §3 copilot_internal/user）。阶段 2 不发任何对外请求，
+  # fixture 指向"上游会返回的 JSON"（路径相对本文件）；阶段 4 接真实 HTTP（Authorization: token）。
+  - id: copilot-main
+    label: GitHub Copilot · Pro
+    provider: xai                  # premium_interactions 按月重置 → xai 形状（Grok 卡）
+    collector: copilot
+    credentialEnv: COPILOT_TOKEN   # 阶段 4 才真正读取；现在仅占位
+    fixture: fixtures/copilot-user.json
+    disabled: false
+
+  # 七牛云：占位静态账号，阶段 4 实测接口后替换 collector
+  - id: qiniu-main
+    label: 七牛云 · 主账号
+    provider: xai                  # 月度总额度 → Grok 卡
+    collector: manual
+    staticWindows:
+      - kind: monthly
+        usedPercent: 30            # 占位假数据
+        resetsAt: "2026-12-01T00:00:00.000Z"
+
+  # 商汤 SenseNova：免费档"1500 次 / 5h"滚动窗口（PLAN §3）→ claude 形状更贴切（Session 行）
+  - id: sensenova-main
+    label: 商汤 · 免费档
     provider: claude
     collector: manual
-    credentialEnv: DEMO_TOKEN
-    disabled: false
-
-  - id: xai-monthly
-    label: 示例 · 月度额度
-    provider: xai
-    collector: manual
-    credentialEnv: DEMO_TOKEN
-    disabled: false
-
-  # 同一 provider 多账号：预期聚合进同一张 Grok 卡片、各自一个分段（阶段 2 真实形态预演）
-  - id: xai-monthly-2
-    label: 示例 · 月度额度 2
-    provider: xai
-    collector: manual
-    credentialEnv: DEMO_TOKEN
-    disabled: false
-
-  # disabled: true → auth-files 不下发、api-call 返回 502（某平台接口挂了可先关掉）
-  - id: xai-off
-    label: 示例 · 已停用
-    provider: claude
-    collector: manual
-    credentialEnv: DEMO_TOKEN
-    disabled: true
+    staticWindows:
+      - kind: session
+        usedPercent: 45            # 占位假数据；5h 滚动窗口重置时间未知 → 省略 resetsAt，
+                                   # 顺便观察 T3 对 five_hour.resets_at=null 的渲染

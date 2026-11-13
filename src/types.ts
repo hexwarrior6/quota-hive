@@ -26,6 +26,11 @@ export type AccountConfig = {
   label: string // 显示名，塞进 auth-files 的 email 字段
   provider: AccountProvider
   collector: string // 用哪个上游 adapter
-  credentialEnv: string // 凭据所在的【环境变量名】，不含明文
+  /** 凭据所在的【环境变量名】，不含明文。manual 等无凭据的 collector 可省略 */
+  credentialEnv?: string
   disabled?: boolean
+  /** collector: manual —— 静态占位额度（阶段 4/5 换真 collector） */
+  staticWindows?: QuotaWindow[]
+  /** collector: copilot —— 阶段 2 的上游替身：指向"上游会返回的 JSON"（路径相对 config.yaml） */
+  fixture?: string
 }

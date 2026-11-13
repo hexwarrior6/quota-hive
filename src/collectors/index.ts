@@ -1,9 +1,19 @@
-// 上游适配层（docs/PLAN.md §4.2 collectors/）：每平台一个 adapter，
-// 统一产出 QuotaSnapshot。阶段 1 只有协议骨架，还没有任何真实 collector，
-// 所以一律抛错 → api-call 对每个账号返回 502（T3 标 unavailable）。
-// 阶段 2 起在这里按 account.collector 分发到具体实现（copilot / manual / …）。
+// 上游适配层（docs/PLAN.md §4.2 collectors/）：每平台一个 adapter，统一产出 QuotaSnapshot。
+// 阶段 2：copilot（fixture 替身，阶段 4 接真实上游）+ manual（静态占位）。
+// 按 account.collector 分发；新平台 = 在这里注册一个 adapter。
 import type { AccountConfig, QuotaSnapshot } from '../types.js'
+import { collectCopilot } from './copilot.js'
+import { collectManual } from './manual.js'
+
+const REGISTRY: Record<string, (account: AccountConfig) => Promise<QuotaSnapshot> | QuotaSnapshot> = {
+  copilot: collectCopilot,
+  manual: collectManual,
+}
 
 export async function collect(account: AccountConfig): Promise<QuotaSnapshot> {
-  throw new Error(`collector "${account.collector}" 尚未实现（阶段 1 只有协议骨架）`)
+  const collector = REGISTRY[account.collector]
+  if (!collector) {
+    throw new Error(`未知 collector "${account.collector}"（可用：${Object.keys(REGISTRY).join(' / ')}）`)
+  }
+  return collector(account)
 }

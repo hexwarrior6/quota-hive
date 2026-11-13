@@ -1,0 +1,22 @@
+{
+  "copilot_plan": "individual",
+  "sku_description": "Copilot Pro",
+  "quota_snapshots": {
+    "premium_interactions": {
+      "entitlement": 300,
+      "remaining": 150,
+      "quota_remaining": 50,
+      "percent_remaining": 50,
+      "unlimited": false,
+      "overage_allowed": false
+    },
+    "chat": {
+      "entitlement": 300,
+      "remaining": 210,
+      "percent_remaining": 70,
+      "unlimited": false
+    }
+  },
+  "quota_reset_date_utc": "2026-12-01T00:00:00Z",
+  "token_based_billing": false
+}
