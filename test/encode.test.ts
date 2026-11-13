@@ -41,6 +41,20 @@ describe('encodeXai（xai 形状，本期唯一）', () => {
     assert.equal(encoded.config.currentPeriod?.end, '2026-11-16T00:00:00.000Z')
   })
 
+  it('period 窗口 → USAGE_PERIOD_TYPE_DAILY（T3 kind other，行标题 "Subscription"）', () => {
+    const base = fixture('snapshot-monthly.json')
+    const encoded = encodeXai({
+      ...base,
+      windows: [{ kind: 'period', usedPercent: 30, resetsAt: '2026-11-15T00:00:00.000Z' }],
+    })
+    assert.ok(encoded)
+    assert.equal(encoded.config.creditUsagePercent, 30)
+    assert.equal(encoded.config.currentPeriod?.type, 'USAGE_PERIOD_TYPE_DAILY')
+    assert.equal(encoded.config.currentPeriod?.end, '2026-11-15T00:00:00.000Z')
+    // start = end − 1 天（period 按“每日窗口”回填）
+    assert.equal(encoded.config.currentPeriod?.start, '2026-11-14T00:00:00.000Z')
+  })
+
   it('usedPercent 收敛到 0–100', () => {
     const base = fixture('snapshot-monthly.json')
     const over = encodeXai({ ...base, windows: [{ kind: 'monthly', usedPercent: 137.5 }] })
@@ -63,20 +77,37 @@ describe('encodeXai（xai 形状，本期唯一）', () => {
 })
 
 describe('encodeClaude（claude 形状：5h + 周双窗口）', () => {
-  it('session → five_hour，weekly → seven_day，extra_usage/limits 按官方形状带位', () => {
+  it('session → five_hour，weekly → seven_day，月度 → extra_usage（三槽位并存）', () => {
     const encoded = encodeClaude(fixture('snapshot-monthly.json'))
     assert.ok(encoded)
     assert.equal(encoded.five_hour?.utilization, 20)
     assert.equal(encoded.five_hour?.resets_at, '2026-11-13T09:00:00.000Z')
     assert.equal(encoded.seven_day?.utilization, 55)
     assert.equal(encoded.seven_day?.resets_at, '2026-11-16T00:00:00.000Z')
-    assert.equal(encoded.extra_usage, null)
+    assert.deepEqual(encoded.extra_usage, {
+      is_enabled: true,
+      monthly_limit: null,
+      used_credits: null,
+      utilization: 42.5,
+    })
     assert.deepEqual(encoded.limits, [])
   })
 
-  it('只有月度窗口时没有可放的槽位 → null → 上层 502', () => {
+  it('只有月度窗口 → extra_usage（"Monthly spend" 行），四字段齐全、不携带重置时间', () => {
     const base = fixture('snapshot-monthly.json')
-    assert.equal(encodeClaude({ ...base, windows: [{ kind: 'monthly', usedPercent: 10 }] }), null)
+    const encoded = encodeClaude({ ...base, windows: [{ kind: 'monthly', usedPercent: 30 }] })
+    assert.ok(encoded)
+    assert.equal(encoded.five_hour, undefined)
+    assert.deepEqual(encoded.extra_usage, {
+      is_enabled: true,
+      monthly_limit: null,
+      used_credits: null,
+      utilization: 30,
+    })
+  })
+
+  it('完全无窗口 → null → 上层 502', () => {
+    assert.equal(encodeClaude(fixture('snapshot-balance-only.json')), null)
   })
 
   it('窗口缺 resetsAt → resets_at 为 null（官方允许）', () => {

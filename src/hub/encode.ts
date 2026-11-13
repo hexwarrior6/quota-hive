@@ -31,7 +31,7 @@ export interface XaiUsage {
   config: {
     creditUsagePercent: number
     currentPeriod?: {
-      type: 'USAGE_PERIOD_TYPE_MONTHLY' | 'USAGE_PERIOD_TYPE_WEEKLY'
+      type: 'USAGE_PERIOD_TYPE_MONTHLY' | 'USAGE_PERIOD_TYPE_WEEKLY' | 'USAGE_PERIOD_TYPE_DAILY'
       start: string
       end: string
     }
@@ -41,7 +41,10 @@ export interface XaiUsage {
 const DAY_MS = 24 * 60 * 60 * 1000
 
 /**
- * xai 形状只装得下一个窗口：月度优先，其次周度，通用 period 按月度展示。
+ * xai 形状只装得下一个窗口：月度优先，其次周度，通用 period 最后。
+ * kind 映射（T3 grokUsageResponseToLimits）：MONTHLY→"Monthly"、WEEKLY→"Weekly"、
+ * 其他后缀→kind "other"，行标题写死 "Subscription" —— period 窗口（如七牛云每日额度）
+ * 借 DAILY 后缀落在这一行，行名不完美但重置倒计时（currentPeriod.end）准确。
  * 没有可用窗口（如纯余额型平台）→ null，上层据此返回 502 让 T3 标 unavailable。
  */
 export function encodeXai(snapshot: QuotaSnapshot): XaiUsage | null {
@@ -57,10 +60,15 @@ export function encodeXai(snapshot: QuotaSnapshot): XaiUsage | null {
     const end = new Date(window.resetsAt)
     if (!Number.isNaN(end.getTime())) {
       // end 用作 T3 的重置时间；start 只是回填展示，取 end 往前推一个窗口
-      const spanMs = window.kind === 'weekly' ? 7 * DAY_MS : 30 * DAY_MS
+      const spanDays = window.kind === 'weekly' ? 7 : window.kind === 'period' ? 1 : 30
       config.currentPeriod = {
-        type: window.kind === 'weekly' ? 'USAGE_PERIOD_TYPE_WEEKLY' : 'USAGE_PERIOD_TYPE_MONTHLY',
-        start: new Date(end.getTime() - spanMs).toISOString(),
+        type:
+          window.kind === 'weekly'
+            ? 'USAGE_PERIOD_TYPE_WEEKLY'
+            : window.kind === 'monthly'
+              ? 'USAGE_PERIOD_TYPE_MONTHLY'
+              : 'USAGE_PERIOD_TYPE_DAILY',
+        start: new Date(end.getTime() - spanDays * DAY_MS).toISOString(),
         end: end.toISOString(),
       }
     }
@@ -79,19 +87,33 @@ function pickXaiWindow(snapshot: QuotaSnapshot): QuotaWindow | null {
 export interface ClaudeUsage {
   five_hour?: { utilization: number; resets_at: string | null }
   seven_day?: { utilization: number; resets_at: string | null }
-  extra_usage: null
+  extra_usage:
+    | null
+    | {
+        is_enabled: boolean
+        monthly_limit: number | null
+        used_credits: number | null
+        utilization: number | null
+      }
   limits: Array<unknown>
 }
 
 /**
- * claude 形状：5 小时滚动窗口 + 7 天窗口（PLAN §2.5）。
- * session → five_hour，weekly → seven_day；两者都没有（如纯月度快照）→ null，上层 502。
+ * claude 形状（PLAN §2.5）：
+ *   session → five_hour（T3 "Session" 行，正牌 5h 槽位）
+ *   weekly  → seven_day（"Weekly" 行）
+ *   monthly → extra_usage（"Monthly spend" 行——claude 形状里唯一的月度槽位，
+ *             T3 经 readSpendPercent 的 extra_usage.utilization 路径读取）
  * utilization 是 0–100 的【已用】百分比；resets_at 缺失时按官方语义填 null。
+ * 注意：extra_usage 的四个字段在 T3 的 Struct 里都是必填（值可为 null），
+ * 缺 monthly_limit/used_credits 会导致整个响应解码失败 → 探测失败 → 账号隐身。
+ * Monthly spend 行不携带重置时间（T3 的 extra_usage 路径不读 resets）。
  */
 export function encodeClaude(snapshot: QuotaSnapshot): ClaudeUsage | null {
   const session = snapshot.windows.find((w) => w.kind === 'session')
   const weekly = snapshot.windows.find((w) => w.kind === 'weekly')
-  if (!session && !weekly) return null
+  const monthly = snapshot.windows.find((w) => w.kind === 'monthly')
+  if (!session && !weekly && !monthly) return null
 
   const usage: ClaudeUsage = { extra_usage: null, limits: [] }
   if (session) {
@@ -104,6 +126,14 @@ export function encodeClaude(snapshot: QuotaSnapshot): ClaudeUsage | null {
     usage.seven_day = {
       utilization: clampPercent(weekly.usedPercent),
       resets_at: weekly.resetsAt ?? null,
+    }
+  }
+  if (monthly) {
+    usage.extra_usage = {
+      is_enabled: true,
+      monthly_limit: null,
+      used_credits: null,
+      utilization: clampPercent(monthly.usedPercent),
     }
   }
   return usage

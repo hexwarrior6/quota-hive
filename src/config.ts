@@ -112,8 +112,12 @@ function requireStaticWindows(v: unknown, where: string): QuotaWindow[] {
     const window: QuotaWindow = { kind: kind as QuotaWindow['kind'], usedPercent }
     const resetsAt = w['resetsAt']
     if (resetsAt !== undefined) {
-      if (typeof resetsAt !== 'string' || Number.isNaN(Date.parse(resetsAt))) {
-        throw new Error(`${at}: resetsAt 必须是可解析的 ISO 时间`)
+      // ISO 时间，或占位 token："+Nh"/"+Nd"（滚动）、"midnight"（下一个本地零点）
+      if (
+        typeof resetsAt !== 'string' ||
+        (Number.isNaN(Date.parse(resetsAt)) && !/^(midnight|\+\d+[hd])$/.test(resetsAt))
+      ) {
+        throw new Error(`${at}: resetsAt 必须是 ISO 时间或占位 token（"+5h"、"+7d"、"midnight"）`)
       }
       window.resetsAt = resetsAt
     }

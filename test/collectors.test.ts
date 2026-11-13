@@ -7,6 +7,9 @@ import { loadAccounts } from '../src/config.js'
 import { encodeClaude, encodeXai } from '../src/hub/encode.js'
 import type { AccountConfig } from '../src/types.js'
 
+const encodeFor = (a: AccountConfig, snap: ReturnType<typeof collectManual>) =>
+  a.provider === 'xai' ? encodeXai(snap) : encodeClaude(snap)
+
 const CHECKED_AT = '2026-11-14T08:00:00.000Z'
 
 const account = (over: Partial<AccountConfig>): AccountConfig => ({
@@ -82,6 +85,29 @@ describe('manual collector（静态占位）', () => {
   it('缺 staticWindows → 明确报错', () => {
     assert.throws(() => collectManual(account({ id: 'x' })), /staticWindows/)
   })
+
+  it('resetsAt 滚动占位 "+5h" → 解析为未来 ISO 时间', () => {
+    const snap = collectManual(
+      account({ id: 'x', staticWindows: [{ kind: 'session', usedPercent: 10, resetsAt: '+5h' }] }),
+    )
+    const resetsAt = snap.windows[0]?.resetsAt
+    assert.ok(resetsAt)
+    const diff = Date.parse(resetsAt!) - Date.parse(snap.checkedAt)
+    assert.ok(diff > 4.9 * 3600 * 1000 && diff <= 5 * 3600 * 1000, `diff=${diff}`)
+  })
+
+  it('resetsAt "midnight" → 下一个本地零点', () => {
+    const snap = collectManual(
+      account({ id: 'x', staticWindows: [{ kind: 'period', usedPercent: 10, resetsAt: 'midnight' }] }),
+    )
+    const resetsAt = snap.windows[0]?.resetsAt
+    assert.ok(resetsAt)
+    const reset = new Date(resetsAt!)
+    assert.ok(reset.getTime() > Date.parse(snap.checkedAt))
+    assert.equal(reset.getHours(), 0)
+    assert.equal(reset.getMinutes(), 0)
+    assert.equal(reset.getSeconds(), 0)
+  })
 })
 
 describe('collector 分发', () => {
@@ -98,36 +124,57 @@ describe('collector 分发', () => {
 describe('阶段 2 集成：config.yaml 三账号走通 auth-files → api-call → 编码', () => {
   const accounts = loadAccounts()
 
-  it('配了 3 个账号：copilot ×1 + manual ×2，provider xai ×2 + claude ×1', () => {
+  it('配了 3 个账号：Copilot/七牛云挂 xai，商汤挂 claude（混合方案）', () => {
     assert.equal(accounts.length, 3)
     assert.deepEqual(accounts.map((a) => a.collector).sort(), ['copilot', 'manual', 'manual'])
-    assert.deepEqual(accounts.map((a) => a.provider).sort(), ['claude', 'xai', 'xai'])
+    assert.deepEqual(
+      accounts.map((a) => [a.id, a.provider]).sort((x, y) => x[0].localeCompare(y[0])),
+      [
+        ['copilot-main', 'xai'],
+        ['qiniu-main', 'xai'],
+        ['sensenova-main', 'claude'],
+      ],
+    )
   })
 
   for (const a of accounts) {
     it(`${a.id}：collect → ${a.provider} 编码非空`, async () => {
       const snap = await collect(a)
       assert.equal(snap.status, 'ok', `${a.id}: ${snap.message ?? ''}`)
-      const encoded = a.provider === 'xai' ? encodeXai(snap) : encodeClaude(snap)
+      const encoded = encodeFor(a, snap)
       assert.ok(encoded, `${a.id} 编码结果为空`)
     })
   }
 
-  it('copilot-main：Monthly 已用 50%（fixture），重置 2026-12-01', async () => {
+  it('copilot-main：Monthly 已用 50%（fixture）→ xai MONTHLY 行，重置 2026-12-01', async () => {
     const snap = await collect(accounts.find((a) => a.id === 'copilot-main')!)
     assert.equal(snap.windows[0]?.usedPercent, 50)
     assert.equal(snap.windows[0]?.resetsAt, '2026-12-01T00:00:00.000Z')
+    const encoded = encodeXai(snap)
+    assert.equal(encoded?.config.currentPeriod?.type, 'USAGE_PERIOD_TYPE_MONTHLY')
+    assert.equal(encoded?.config.currentPeriod?.end, '2026-12-01T00:00:00.000Z')
   })
 
-  it('qiniu-main：Monthly 已用 30%（静态占位）', async () => {
+  it('qiniu-main：每日额度（period 30%）→ xai DAILY 行，重置指向零点', async () => {
     const snap = await collect(accounts.find((a) => a.id === 'qiniu-main')!)
+    assert.equal(snap.windows[0]?.kind, 'period')
     assert.equal(snap.windows[0]?.usedPercent, 30)
+    const encoded = encodeXai(snap)
+    assert.equal(encoded?.config.currentPeriod?.type, 'USAGE_PERIOD_TYPE_DAILY')
+    const end = encoded?.config.currentPeriod?.end
+    assert.ok(end)
+    const endDate = new Date(end!)
+    assert.ok(endDate.getTime() > Date.now())
+    assert.equal(endDate.getHours(), 0) // 本地零点
   })
 
-  it('sensenova-main：Session 已用 45%（claude 形状 five_hour）', async () => {
+  it('sensenova-main：Session(5h) + Weekly 双窗口，滚动重置为未来时间', async () => {
     const snap = await collect(accounts.find((a) => a.id === 'sensenova-main')!)
+    assert.equal(snap.windows.length, 2)
     const encoded = encodeClaude(snap)
     assert.equal(encoded?.five_hour?.utilization, 45)
-    assert.equal(encoded?.five_hour?.resets_at, null) // 5h 滚动窗口重置时间未知
+    assert.ok(encoded?.five_hour?.resets_at) // "+5h" 滚动 → 未来 ISO
+    assert.equal(encoded?.seven_day?.utilization, 25)
+    assert.ok(encoded?.seven_day?.resets_at) // "+7d" 滚动
   })
 })
