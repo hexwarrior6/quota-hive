@@ -1,0 +1,10 @@
+{
+  "id": "xai-demo",
+  "label": "示例 · 周度额度",
+  "platform": "fixture",
+  "status": "ok",
+  "checkedAt": "2026-11-13T08:00:00.000Z",
+  "windows": [
+    { "kind": "weekly", "usedPercent": 66.6, "resetsAt": "2026-11-16T00:00:00.000Z" }
+  ]
+}

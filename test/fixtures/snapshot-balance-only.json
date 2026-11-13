@@ -1,0 +1,9 @@
+{
+  "id": "xai-demo",
+  "label": "示例 · 余额型（无窗口）",
+  "platform": "fixture",
+  "status": "ok",
+  "checkedAt": "2026-11-13T08:00:00.000Z",
+  "windows": [],
+  "balance": { "value": 23.45, "currency": "CNY" }
+}

@@ -1,0 +1,80 @@
+// config.yaml 读取与校验（docs/PLAN.md §4.3 AccountConfig）。
+// credentialEnv 只存【环境变量名】；真实凭据只在运行时从 process.env 读，
+// 不落仓库、不回显日志。
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { parse } from 'yaml'
+import type { AccountConfig, AccountProvider } from './types.js'
+
+const PROVIDERS: readonly AccountProvider[] = ['xai', 'claude', 'codex']
+const ENV_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/
+
+const DEFAULT_CONFIG_PATH = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  '../config.yaml',
+)
+
+export function loadAccounts(configPath: string = DEFAULT_CONFIG_PATH): AccountConfig[] {
+  const doc = parse(readFileSync(configPath, 'utf8')) as { accounts?: unknown }
+  if (!Array.isArray(doc.accounts) || doc.accounts.length === 0) {
+    throw new Error('config.yaml: 需要非空的 accounts 数组')
+  }
+  return doc.accounts.map((raw, index) => {
+    const a = raw as Record<string, unknown>
+    const where = `config.yaml accounts[${index}]`
+    const account: AccountConfig = {
+      id: requireString(a, 'id', where),
+      label: requireString(a, 'label', where),
+      provider: requireProvider(a, where),
+      collector: requireString(a, 'collector', where),
+      credentialEnv: requireCredentialEnv(a, where),
+    }
+    if (a['disabled'] !== undefined) {
+      account.disabled = requireBoolean(a, 'disabled', where)
+    }
+    return account
+  })
+}
+
+export function loadManagementKey(): string {
+  const key = process.env.MANAGEMENT_KEY
+  if (!key) {
+    throw new Error(
+      'MANAGEMENT_KEY 未设置：复制 .env.example 为 .env 并填写，或用 shell 环境变量注入',
+    )
+  }
+  return key
+}
+
+function requireString(a: Record<string, unknown>, field: string, where: string): string {
+  const v = a[field]
+  if (typeof v !== 'string' || v.trim() === '') {
+    throw new Error(`${where}: ${field} 必须是非空字符串`)
+  }
+  return v
+}
+
+function requireBoolean(a: Record<string, unknown>, field: string, where: string): boolean {
+  const v = a[field]
+  if (typeof v !== 'boolean') {
+    throw new Error(`${where}: ${field} 必须是布尔值`)
+  }
+  return v
+}
+
+function requireProvider(a: Record<string, unknown>, where: string): AccountProvider {
+  const v = requireString(a, 'provider', where)
+  if (!(PROVIDERS as readonly string[]).includes(v)) {
+    throw new Error(`${where}: provider 只能是 ${PROVIDERS.join(' / ')}（antigravity 不使用）`)
+  }
+  return v as AccountProvider
+}
+
+function requireCredentialEnv(a: Record<string, unknown>, where: string): string {
+  const v = requireString(a, 'credentialEnv', where)
+  if (!ENV_NAME_RE.test(v)) {
+    throw new Error(`${where}: credentialEnv 必须是环境变量【名】（如 QINIU_TOKEN），不要写密钥本身`)
+  }
+  return v
+}

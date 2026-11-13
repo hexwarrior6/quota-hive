@@ -1,0 +1,12 @@
+{
+  "id": "xai-demo",
+  "label": "示例 · 额度桥",
+  "platform": "fixture",
+  "status": "ok",
+  "checkedAt": "2026-11-13T08:00:00.000Z",
+  "windows": [
+    { "kind": "monthly", "usedPercent": 42.5, "resetsAt": "2026-12-01T00:00:00.000Z" },
+    { "kind": "session", "usedPercent": 20, "resetsAt": "2026-11-13T09:00:00.000Z" },
+    { "kind": "weekly", "usedPercent": 55, "resetsAt": "2026-11-16T00:00:00.000Z" }
+  ]
+}

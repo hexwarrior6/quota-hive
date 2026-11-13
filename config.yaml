@@ -1,0 +1,37 @@
+# 账号配置：这里的账号会出现在 T3 的 Usage → Limits（docs/PLAN.md §4.3 AccountConfig）。
+# credentialEnv 只写【环境变量名】，真实密钥放 .env / shell 环境变量，不进仓库。
+#
+# provider：xai | claude | codex —— 决定 T3 卡片分组和它请求的 url 形状（本期只做 xai）
+# collector：阶段 2 起按名字分发到具体上游 adapter；阶段 1 全部未实现，api-call 一律 502
+accounts:
+  # 阶段 1 真机验证：两个示例账号分别借 claude 壳和 xai 壳，一次验证两种编码形状的 T3 渲染。
+  # FIXTURE_SNAPSHOT 模式下：claude 壳 → Session 剩 80% + Weekly 剩 45%；xai 壳 → Monthly 剩 57.5%。
+  - id: xai-demo
+    label: 示例 · 额度桥
+    provider: claude
+    collector: manual
+    credentialEnv: DEMO_TOKEN
+    disabled: false
+
+  - id: xai-monthly
+    label: 示例 · 月度额度
+    provider: xai
+    collector: manual
+    credentialEnv: DEMO_TOKEN
+    disabled: false
+
+  # 同一 provider 多账号：预期聚合进同一张 Grok 卡片、各自一个分段（阶段 2 真实形态预演）
+  - id: xai-monthly-2
+    label: 示例 · 月度额度 2
+    provider: xai
+    collector: manual
+    credentialEnv: DEMO_TOKEN
+    disabled: false
+
+  # disabled: true → auth-files 不下发、api-call 返回 502（某平台接口挂了可先关掉）
+  - id: xai-off
+    label: 示例 · 已停用
+    provider: claude
+    collector: manual
+    credentialEnv: DEMO_TOKEN
+    disabled: true
