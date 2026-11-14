@@ -21,7 +21,7 @@ export function loadAccounts(configPath: string = DEFAULT_CONFIG_PATH): AccountC
   if (!Array.isArray(doc.accounts) || doc.accounts.length === 0) {
     throw new Error('config.yaml: 需要非空的 accounts 数组')
   }
-  return doc.accounts.map((raw, index) => {
+  const accounts: AccountConfig[] = doc.accounts.map((raw, index) => {
     const a = raw as Record<string, unknown>
     const where = `config.yaml accounts[${index}]`
     const account: AccountConfig = {
@@ -45,6 +45,12 @@ export function loadAccounts(configPath: string = DEFAULT_CONFIG_PATH): AccountC
     }
     return account
   })
+  // id 即 auth_index 与缓存键，必须唯一
+  const dup = accounts.find((a, i) => accounts.findIndex((b) => b.id === a.id) !== i)
+  if (dup) {
+    throw new Error(`config.yaml: 账号 id 重复："${dup.id}"（auth_index / 缓存键必须唯一）`)
+  }
+  return accounts
 }
 
 export function loadManagementKey(): string {

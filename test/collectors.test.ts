@@ -1,5 +1,8 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
+import { unlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import { collect } from '../src/collectors/index.js'
 import { collectCopilot, parseCopilotUser } from '../src/collectors/copilot.js'
 import { collectManual } from '../src/collectors/manual.js'
@@ -176,5 +179,23 @@ describe('阶段 2 集成：config.yaml 三账号走通 auth-files → api-call 
     assert.ok(encoded?.five_hour?.resets_at) // "+5h" 滚动 → 未来 ISO
     assert.equal(encoded?.seven_day?.utilization, 25)
     assert.ok(encoded?.seven_day?.resets_at) // "+7d" 滚动
+  })
+
+  it('config 账号 id 重复 → 报错（auth_index / 缓存键必须唯一）', () => {
+    const tmp = path.join(tmpdir(), `t3q-dup-${Date.now()}-${process.pid}.yaml`)
+    writeFileSync(
+      tmp,
+      [
+        'accounts:',
+        '  - {id: dup, label: a, provider: xai, collector: manual, staticWindows: [{kind: monthly, usedPercent: 1}]}',
+        '  - {id: dup, label: b, provider: xai, collector: manual, staticWindows: [{kind: monthly, usedPercent: 2}]}',
+        '',
+      ].join('\n'),
+    )
+    try {
+      assert.throws(() => loadAccounts(tmp), /id 重复/)
+    } finally {
+      unlinkSync(tmp)
+    }
   })
 })

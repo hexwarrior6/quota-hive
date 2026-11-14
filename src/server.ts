@@ -10,6 +10,7 @@ import { pathToFileURL } from 'node:url'
 import { parseEnv } from 'node:util'
 import { Hono } from 'hono'
 import { serve } from '@hono/node-server'
+import { createQuotaCache } from './cache.js'
 import { loadAccounts, loadManagementKey } from './config.js'
 import { collect } from './collectors/index.js'
 import { detectShape, encodeClaude, encodeXai } from './hub/encode.js'
@@ -156,12 +157,15 @@ async function main(): Promise<void> {
   const accounts = loadAccounts()
 
   // 调试开关：FIXTURE_SNAPSHOT 指向一个 QuotaSnapshot JSON 文件时，所有账号直接返回这份快照
-  // （优先级最高，绕过 collector）；正常路径：按 account.collector 分发（copilot=fixture 替身 /
-  // manual=静态占位），阶段 3 在这层外包缓存 + single-flight。
+  // （优先级最高，绕过 collector 与缓存）；正常路径：collector 外包 TTL 缓存 + single-flight
+  // （PLAN §4.4）。成功与失败快照都负缓存 —— TTL 内不重试上游（401/403 不会自动重试）。
   const fixturePath = process.env.FIXTURE_SNAPSHOT
+  const quotaCache = createQuotaCache((account) => collect(account), {
+    onHit: (key, ageMs) => console.log(`  ↳ cache hit ${key}（${Math.round(ageMs / 1000)}s 前采集）`),
+  })
   const resolveSnapshot: AppDeps['resolveSnapshot'] = fixturePath
     ? async () => JSON.parse(readFileSync(fixturePath, 'utf8')) as QuotaSnapshot
-    : (account) => collect(account)
+    : (account) => quotaCache.get(account)
 
   const port = Number(process.env.PORT) || 7860
   const host = process.env.HOST || '0.0.0.0'
