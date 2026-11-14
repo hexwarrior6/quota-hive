@@ -4,11 +4,14 @@
 //   - 只认 gh auth login / Copilot 登录产生的 gho_ OAuth token，普通 PAT 会 403
 //   - 鉴权头是 `Authorization: token <token>`（不是 Bearer）
 //   - unlimited: true 是"无限额度"哨兵值，不能当 100% 已用
-//   - 上游有频控；401/403 停止自动重试（阶段 3/4 处理）
-// 阶段 2：上游一律用 fixture 替身（account.fixture 指向"上游会返回的 JSON"），
-// 不发起任何对外请求、不索取真实 token；阶段 4 再把真实 HTTP 接进 collectCopilot。
+//   - 上游有频控；401/403 不自动重试（负缓存兜住，见 cache.ts）
+// 阶段 2 起解析与 fixture 链路可用；阶段 4 追加真实 HTTP：
+//   account.fixture 存在 → 读 fixture（离线兜底）；否则用 COPILOT_TOKEN 环境变量发起真实请求。
+//   凭据不索取/不落盘/不回显——用户自己放进 .env。
 import { readFileSync } from 'node:fs'
 import type { AccountConfig, QuotaSnapshot } from '../types.js'
+
+const COPILOT_USER_URL = 'https://api.github.com/copilot_internal/user'
 
 const num = (v: unknown): number | undefined =>
   typeof v === 'number' && Number.isFinite(v) ? v : undefined
@@ -75,16 +78,43 @@ export function parseCopilotUser(
   }
 }
 
-/** 阶段 2：fixture 替身。阶段 4 在这里加真实 HTTP（Authorization: token <COPILOT_TOKEN>，绝不索取/落盘/回显）。 */
-export async function collectCopilot(account: AccountConfig): Promise<QuotaSnapshot> {
-  if (!account.fixture) {
-    throw new Error(
-      `copilot collector 需要为账号 "${account.id}" 配置 fixture（阶段 2 的上游替身，路径相对 config.yaml）`,
-    )
-  }
+/** 阶段 4：真实 HTTP 已接。account.fixture 存在 → fixture 兜底（离线/测试）；
+ *  否则读 credentialEnv 指向的 COPILOT_TOKEN 发起真实请求。 */
+export async function collectCopilot(
+  account: AccountConfig,
+  fetchImpl: typeof fetch = fetch,
+): Promise<QuotaSnapshot> {
   const checkedAt = new Date().toISOString()
   try {
-    const payload: unknown = JSON.parse(readFileSync(account.fixture, 'utf8'))
+    let payload: unknown
+    if (account.fixture) {
+      payload = JSON.parse(readFileSync(account.fixture, 'utf8'))
+    } else {
+      const envName = account.credentialEnv
+      if (!envName) {
+        throw new Error('copilot collector 需要 credentialEnv（gho_ token 的环境变量名，如 COPILOT_TOKEN）')
+      }
+      const token = process.env[envName]
+      if (!token) {
+        throw new Error(`缺少环境变量 ${envName}（GitHub Copilot 的 gho_ OAuth token，gh auth login 产生）`)
+      }
+      const res = await fetchImpl(COPILOT_USER_URL, {
+        headers: {
+          authorization: `token ${token}`, // PLAN §3：token 前缀，不是 Bearer
+          'user-agent': 't3-quota-bridge', // GitHub API 强制要求 User-Agent
+          accept: 'application/vnd.github+json',
+        },
+      })
+      if (res.status === 401 || res.status === 403) {
+        throw new Error(
+          `GitHub 拒绝了凭据（HTTP ${res.status}）：需要 gh auth login 产生的 gho_ OAuth token（普通 PAT 或过期 token 会 403）`,
+        )
+      }
+      if (!res.ok) {
+        throw new Error(`GitHub copilot_internal/user HTTP ${res.status}`)
+      }
+      payload = await res.json()
+    }
     return { id: account.id, label: account.label, ...parseCopilotUser(payload, checkedAt) }
   } catch (err) {
     return {

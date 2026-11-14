@@ -117,10 +117,8 @@ describe('collector 分发', () => {
   it('未知 collector → 报错并列出可用值', async () => {
     await assert.rejects(() => collect(account({ collector: 'nope' })), /未知 collector/)
   })
-
-  it('copilot 缺 fixture → 报错（阶段 4 才接真实上游）', async () => {
-    await assert.rejects(() => collectCopilot(account({ collector: 'copilot' })), /fixture/)
-  })
+  // copilot 缺 fixture 不再报错：阶段 4 起会落到真实模式分支，
+  // 相关行为（缺凭据 error 快照 / mock 请求）由 test/copilot.test.ts 覆盖。
 })
 
 // 与 config.yaml 强耦合：改账号配置需同步调整这里的断言（阶段门禁，守住"3 账号全链路"交付物）
@@ -141,9 +139,9 @@ describe('阶段 2 集成：config.yaml 三账号走通 auth-files → api-call 
   })
 
   for (const a of accounts) {
-    // qiniu-main 已切真实模式（需 .env 凭据），不在测试里打真实 API；
-    // 其 collect→编码行为由 test/qiniu.test.ts 的 fixture/mock 用例覆盖。
-    if (a.collector === 'qiniu') continue
+    // copilot / qiniu 已切真实模式（需 .env 凭据），不在测试里打真实 API；
+    // 其 collect→编码行为由 test/copilot.test.ts 与 test/qiniu.test.ts 的 fixture/mock 用例覆盖。
+    if (a.collector !== 'manual') continue
     it(`${a.id}：collect → ${a.provider} 编码非空`, async () => {
       const snap = await collect(a)
       assert.equal(snap.status, 'ok', `${a.id}: ${snap.message ?? ''}`)
@@ -152,13 +150,12 @@ describe('阶段 2 集成：config.yaml 三账号走通 auth-files → api-call 
     })
   }
 
-  it('copilot-main：Monthly 已用 50%（fixture）→ xai MONTHLY 行，重置 2026-12-01', async () => {
-    const snap = await collect(accounts.find((a) => a.id === 'copilot-main')!)
-    assert.equal(snap.windows[0]?.usedPercent, 50)
-    assert.equal(snap.windows[0]?.resetsAt, '2026-12-01T00:00:00.000Z')
-    const encoded = encodeXai(snap)
-    assert.equal(encoded?.config.currentPeriod?.type, 'USAGE_PERIOD_TYPE_MONTHLY')
-    assert.equal(encoded?.config.currentPeriod?.end, '2026-12-01T00:00:00.000Z')
+  it('copilot-main：真实模式接线（credentialEnv 指向 COPILOT_TOKEN，无 fixture）', () => {
+    const c = accounts.find((a) => a.id === 'copilot-main')!
+    assert.equal(c.provider, 'xai')
+    assert.equal(c.collector, 'copilot')
+    assert.equal(c.credentialEnv, 'COPILOT_TOKEN')
+    assert.equal(c.fixture, undefined)
   })
 
   it('qiniu-main：真实模式接线（credentialEnv + dailyTokenLimit + modelFilter）', () => {

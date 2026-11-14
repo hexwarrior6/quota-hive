@@ -7,14 +7,14 @@
 #   （T3 kind "other"，行标题写死 "Subscription"，倒计时指向零点）；商汤 5h+周 → claude "Session"/"Weekly" 行
 # 注：hub 协议三种形状都没有 "Daily" 行名 —— 想要完全自定义行名得走 antigravity 壳（未实现）。
 accounts:
-  # GitHub Copilot：数据源已确认（PLAN §3 copilot_internal/user）。阶段 2 不发任何对外请求，
-  # fixture 指向"上游会返回的 JSON"（路径相对本文件）；阶段 4 接真实 HTTP（Authorization: token）。
+  # GitHub Copilot：数据源已确认（PLAN §3 copilot_internal/user）。真实模式已启用（2026-11-15）：
+  # Authorization: token <COPILOT_TOKEN>（gho_ OAuth token，PAT 会 403）。
+  # 若临时需要离线调试，把 fixture 行（fixtures/copilot-user.json）加回来即可。
   - id: copilot-main
     label: GitHub Copilot · Pro
     provider: xai                 # 月度额度 → "Monthly" 行
     collector: copilot
-    credentialEnv: COPILOT_TOKEN  # 阶段 4 才真正读取；现在仅占位
-    fixture: fixtures/copilot-user.json
+    credentialEnv: COPILOT_TOKEN  # gho_ OAuth token，.env 里由用户自己填
     disabled: false
 
   # 七牛云：Conatus Free 限时免费模型（至 11 月底），每日免费 Token 额度 1 亿、零点重置（用户确认）。
