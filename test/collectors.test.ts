@@ -127,9 +127,9 @@ describe('collector 分发', () => {
 describe('阶段 2 集成：config.yaml 三账号走通 auth-files → api-call → 编码', () => {
   const accounts = loadAccounts()
 
-  it('配了 3 个账号：Copilot/七牛云挂 xai，商汤挂 claude（混合方案）', () => {
+  it('配了 3 个账号：Copilot/七牛云挂 xai，商汤挂 claude（混合方案，qiniu 已换真 collector）', () => {
     assert.equal(accounts.length, 3)
-    assert.deepEqual(accounts.map((a) => a.collector).sort(), ['copilot', 'manual', 'manual'])
+    assert.deepEqual(accounts.map((a) => a.collector).sort(), ['copilot', 'manual', 'qiniu'])
     assert.deepEqual(
       accounts.map((a) => [a.id, a.provider]).sort((x, y) => x[0].localeCompare(y[0])),
       [
@@ -141,6 +141,9 @@ describe('阶段 2 集成：config.yaml 三账号走通 auth-files → api-call 
   })
 
   for (const a of accounts) {
+    // qiniu-main 已切真实模式（需 .env 凭据），不在测试里打真实 API；
+    // 其 collect→编码行为由 test/qiniu.test.ts 的 fixture/mock 用例覆盖。
+    if (a.collector === 'qiniu') continue
     it(`${a.id}：collect → ${a.provider} 编码非空`, async () => {
       const snap = await collect(a)
       assert.equal(snap.status, 'ok', `${a.id}: ${snap.message ?? ''}`)
@@ -158,17 +161,13 @@ describe('阶段 2 集成：config.yaml 三账号走通 auth-files → api-call 
     assert.equal(encoded?.config.currentPeriod?.end, '2026-12-01T00:00:00.000Z')
   })
 
-  it('qiniu-main：每日额度（period 30%）→ xai DAILY 行，重置指向零点', async () => {
-    const snap = await collect(accounts.find((a) => a.id === 'qiniu-main')!)
-    assert.equal(snap.windows[0]?.kind, 'period')
-    assert.equal(snap.windows[0]?.usedPercent, 30)
-    const encoded = encodeXai(snap)
-    assert.equal(encoded?.config.currentPeriod?.type, 'USAGE_PERIOD_TYPE_DAILY')
-    const end = encoded?.config.currentPeriod?.end
-    assert.ok(end)
-    const endDate = new Date(end!)
-    assert.ok(endDate.getTime() > Date.now())
-    assert.equal(endDate.getHours(), 0) // 本地零点
+  it('qiniu-main：真实模式接线（credentialEnv + dailyTokenLimit + modelFilter）', () => {
+    const q = accounts.find((a) => a.id === 'qiniu-main')!
+    assert.equal(q.provider, 'xai')
+    assert.equal(q.credentialEnv, 'QINIU_API_KEY')
+    assert.equal(q.dailyTokenLimit, 100_000_000)
+    assert.equal(q.modelFilter, 'conatus')
+    assert.equal(q.fixture, undefined) // 已切真实模式，不再带 fixture
   })
 
   it('sensenova-main：Session(5h) + Weekly 双窗口，滚动重置为未来时间', async () => {

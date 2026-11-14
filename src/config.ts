@@ -40,6 +40,16 @@ export function loadAccounts(configPath: string = DEFAULT_CONFIG_PATH): AccountC
     if (a['staticWindows'] !== undefined) {
       account.staticWindows = requireStaticWindows(a['staticWindows'], where)
     }
+    if (a['dailyTokenLimit'] !== undefined) {
+      const v = a['dailyTokenLimit']
+      if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0) {
+        throw new Error(`${where}: dailyTokenLimit 必须是正数（每日免费 Token 额度）`)
+      }
+      account.dailyTokenLimit = v
+    }
+    if (a['modelFilter'] !== undefined) {
+      account.modelFilter = requireString(a, 'modelFilter', where)
+    }
     if (a['disabled'] !== undefined) {
       account.disabled = requireBoolean(a, 'disabled', where)
     }

@@ -17,15 +17,18 @@ accounts:
     fixture: fixtures/copilot-user.json
     disabled: false
 
-  # 七牛云：每日额度、零点刷新（用户确认）→ period 窗口 + midnight 重置 → "Subscription" 行
+  # 七牛云：Conatus Free 限时免费模型（至 11 月底），每日免费 Token 额度 1 亿、零点重置（用户确认）。
+  # 赠送上限不走 API → 配置 dailyTokenLimit；当日已用走官方 /v3/stat/usage（Bearer sk- Key）。
+  # 真实模式已启用（2026-11-15）。注意：官方提示当天消耗数据可能延迟，剩余量或滞后数小时；
+  # 倒计时不受影响。若临时需要离线调试，把 fixture 行加回来即可。
   - id: qiniu-main
     label: 七牛云 · 主账号
     provider: xai
-    collector: manual
-    staticWindows:
-      - kind: period
-        usedPercent: 30           # 占位假数据
-        resetsAt: "midnight"      # 每次采集解析为下一个本地零点
+    collector: qiniu
+    credentialEnv: QINIU_API_KEY  # 模型调用 Key（sk- 开头，Claude Code 同一把）
+    dailyTokenLimit: 100000000    # 活动每日免费额度：1 亿 token/天（充值可升档至 10 亿）
+    modelFilter: conatus          # 只统计 conatus-free 的消耗
+    disabled: false
 
   # 商汤 SenseNova：5h 滚动 + 周额度（用户确认）→ "Session"/"Weekly" 行（有斜纹+倒计时）
   - id: sensenova-main

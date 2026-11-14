@@ -1,0 +1,15 @@
+{
+  "usage": {
+    "status": true,
+    "data": [
+      {
+        "id": "qiniu/conatus-free",
+        "name": "Conatus Free",
+        "items": [
+          { "name": "输入 Token", "unit": "kToken", "total": 1500 },
+          { "name": "输出 Token", "unit": "kToken", "total": 30 }
+        ]
+      }
+    ]
+  }
+}

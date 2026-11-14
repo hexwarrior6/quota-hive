@@ -31,6 +31,10 @@ export type AccountConfig = {
   disabled?: boolean
   /** collector: manual —— 静态占位额度（阶段 4/5 换真 collector） */
   staticWindows?: QuotaWindow[]
-  /** collector: copilot —— 阶段 2 的上游替身：指向"上游会返回的 JSON"（路径相对 config.yaml） */
+  /** collector: copilot / qiniu —— 阶段 2/4 的上游替身：指向"上游会返回的 JSON"（路径相对 config.yaml） */
   fixture?: string
+  /** collector: qiniu —— 活动每日免费 Token 额度（赠送上限不走 API，需配置；每日零点重置） */
+  dailyTokenLimit?: number
+  /** collector: qiniu —— 只统计 id/名称含该子串的模型的消耗（可省，省略=全部模型求和） */
+  modelFilter?: string
 }
