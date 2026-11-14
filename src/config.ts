@@ -50,6 +50,9 @@ export function loadAccounts(configPath: string = DEFAULT_CONFIG_PATH): AccountC
     if (a['modelFilter'] !== undefined) {
       account.modelFilter = requireString(a, 'modelFilter', where)
     }
+    if (a['poolFilter'] !== undefined) {
+      account.poolFilter = requireString(a, 'poolFilter', where)
+    }
     if (a['disabled'] !== undefined) {
       account.disabled = requireBoolean(a, 'disabled', where)
     }

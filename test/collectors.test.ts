@@ -122,17 +122,18 @@ describe('collector 分发', () => {
 })
 
 // 与 config.yaml 强耦合：改账号配置需同步调整这里的断言（阶段门禁，守住"3 账号全链路"交付物）
-describe('阶段 2 集成：config.yaml 三账号走通 auth-files → api-call → 编码', () => {
+describe('config.yaml 集成：全账号 auth-files → api-call → 编码', () => {
   const accounts = loadAccounts()
 
-  it('配了 3 个账号：Copilot/七牛云挂 xai，商汤挂 claude（混合方案，qiniu 已换真 collector）', () => {
-    assert.equal(accounts.length, 3)
-    assert.deepEqual(accounts.map((a) => a.collector).sort(), ['copilot', 'manual', 'qiniu'])
+  it('配了 4 个账号：copilot/qiniu 挂 xai，商汤双池挂 claude（阶段 5）', () => {
+    assert.equal(accounts.length, 4)
+    assert.deepEqual(accounts.map((a) => a.collector).sort(), ['copilot', 'qiniu', 'sensenova', 'sensenova'])
     assert.deepEqual(
       accounts.map((a) => [a.id, a.provider]).sort((x, y) => x[0].localeCompare(y[0])),
       [
         ['copilot-main', 'xai'],
         ['qiniu-main', 'xai'],
+        ['sensenova-lite', 'claude'],
         ['sensenova-main', 'claude'],
       ],
     )
@@ -167,14 +168,15 @@ describe('阶段 2 集成：config.yaml 三账号走通 auth-files → api-call 
     assert.equal(q.fixture, undefined) // 已切真实模式，不再带 fixture
   })
 
-  it('sensenova-main：Session(5h) + Weekly 双窗口，滚动重置为未来时间', async () => {
-    const snap = await collect(accounts.find((a) => a.id === 'sensenova-main')!)
-    assert.equal(snap.windows.length, 2)
-    const encoded = encodeClaude(snap)
-    assert.equal(encoded?.five_hour?.utilization, 45)
-    assert.ok(encoded?.five_hour?.resets_at) // "+5h" 滚动 → 未来 ISO
-    assert.equal(encoded?.seven_day?.utilization, 25)
-    assert.ok(encoded?.seven_day?.resets_at) // "+7d" 滚动
+  it('sensenova 双池账号：真实模式接线（credentialEnv + poolFilter，无 fixture）', () => {
+    for (const [id, pool] of [['sensenova-main', 'default'], ['sensenova-lite', 'dedicated']] as const) {
+      const a = accounts.find((x) => x.id === id)!
+      assert.equal(a.collector, 'sensenova')
+      assert.equal(a.provider, 'claude')
+      assert.equal(a.credentialEnv, 'SENSENOVA')
+      assert.equal(a.poolFilter, pool)
+      assert.equal(a.fixture, undefined) // 已切真实模式
+    }
   })
 
   it('config 账号 id 重复 → 报错（auth_index / 缓存键必须唯一）', () => {

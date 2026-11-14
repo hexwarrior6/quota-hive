@@ -37,4 +37,6 @@ export type AccountConfig = {
   dailyTokenLimit?: number
   /** collector: qiniu —— 只统计 id/名称含该子串的模型的消耗（可省，省略=全部模型求和） */
   modelFilter?: string
+  /** collector: sensenova —— 积分池筛选（匹配 pool_type/id/name 子串，可省，省略=第一个池） */
+  poolFilter?: string
 }

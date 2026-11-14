@@ -1,0 +1,65 @@
+{
+  "plan": {
+    "id": "free",
+    "name": "Free Plan",
+    "type": "TOKEN_PLAN_PLAN_TYPE_FREE"
+  },
+  "pools": [
+    {
+      "id": "pool_f2f9196e-3009-42dd-a044-46d30cc9143a",
+      "name": "通用积分池",
+      "model_ids": [
+        "deepseek-flash",
+        "deepseek-v4-flash",
+        "glm-5.2",
+        "glm-5.3",
+        "kimi-k3",
+        "sensenova-6.8-flash",
+        "sensenova-6.8-flash-lite",
+        "sensenova-mask",
+        "sensenova-pe",
+        "sensenova-u1.5-fast",
+        "sensenova-u1.5-lite"
+      ],
+      "window_5h": {
+        "limit": "120000",
+        "used": "0",
+        "remaining": "120000",
+        "reset_at": "1794703716"
+      },
+      "window_7d": {
+        "limit": "1200000",
+        "used": "5717.18688",
+        "remaining": "1194282.81312",
+        "reset_at": "1795074516"
+      },
+      "grant_balance": "0",
+      "nearest_grant_expiry": "0",
+      "nearest_grant_expiring_balance": "0",
+      "pool_type": "default"
+    },
+    {
+      "id": "pool_2afaf48e-1974-4f3e-a466-9b61f297d177",
+      "name": "Flash-Lite积分池",
+      "model_ids": [
+        "sensenova-6.8-flash-lite"
+      ],
+      "window_5h": {
+        "limit": "120000",
+        "used": "0",
+        "remaining": "120000",
+        "reset_at": "1794703716"
+      },
+      "window_7d": {
+        "limit": "1200000",
+        "used": "378.1492",
+        "remaining": "1199621.8508",
+        "reset_at": "1795074516"
+      },
+      "grant_balance": "0",
+      "nearest_grant_expiry": "0",
+      "nearest_grant_expiring_balance": "0",
+      "pool_type": "dedicated"
+    }
+  ]
+}
