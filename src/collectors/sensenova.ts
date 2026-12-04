@@ -1,16 +1,16 @@
-// 商汤日日新 Token Plan collector（阶段 5，docs/PLAN.md §3 商汤行 / §2.5 claude 形状）。
+// 商汤日日新 Token Plan collector（docs/archive/PLAN-t3.md §3 商汤行 / §2.5 claude 形状）。
 // 端点（控制台逆向，官方未文档化）：
 //   GET https://platform.sensenova.cn/lite/console/v1/tokenplan/pool-usage
 //   Authorization: Bearer <token>
 // 响应：{ plan, pools: [{ id, name, pool_type: "default"|"dedicated", model_ids[],
 //         window_5h: { limit, used, remaining, reset_at(Unix 秒字符串) },
 //         window_7d: { ... }, ... }] } —— 数字都是字符串
-// 映射（PLAN §2.5 claude 形状）：window_5h → {kind:"session"}，window_7d → {kind:"weekly"}；
+// 窗口映射：window_5h → {kind:"session"}，window_7d → {kind:"weekly"}；
 //   usedPercent = used/limit*100（用户 2026-11-15 控制台确认周窗口真实存在，官方 FAQ 漏写）。
 // 凭据（credentialEnv 为基名，如 SENSENOVA；按序尝试，401/403 自动回退）：
 //   1) <base>_API_KEY —— sk- 模型 Key（Claude Code 同款；能否调此接口未证实，若可用则长期有效）
 //   2) <base>_CONSOLE_TOKEN —— 控制台 OIDC JWT（TTL 3 小时，过期账号 unavailable，需重取）
-// 阶段 5：fixture 替身先行（fixtures/sensenova-pool-usage.json 为真实捕获响应）。
+// fixture 替身先行（fixtures/sensenova-pool-usage.json 为真实捕获响应）。
 import { readFileSync } from 'node:fs'
 import type { AccountConfig, QuotaSnapshot, QuotaWindow } from '../types.js'
 

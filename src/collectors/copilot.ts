@@ -1,11 +1,11 @@
-// GitHub Copilot collector（docs/PLAN.md §3 Copilot 行）。
+// GitHub Copilot collector（docs/archive/PLAN-t3.md §3 Copilot 行）。
 // 数据源：GET https://api.github.com/copilot_internal/user（未公开接口，字段已多方印证）。
-// PLAN 已确认的关键约束：
+// 归档 PLAN 已确认的关键约束：
 //   - 只认 gh auth login / Copilot 登录产生的 gho_ OAuth token，普通 PAT 会 403
 //   - 鉴权头是 `Authorization: token <token>`（不是 Bearer）
 //   - unlimited: true 是"无限额度"哨兵值，不能当 100% 已用
 //   - 上游有频控；401/403 不自动重试（负缓存兜住，见 cache.ts）
-// 阶段 2 起解析与 fixture 链路可用；阶段 4 追加真实 HTTP：
+// 解析与 fixture 链路可用；真实 HTTP：
 //   account.fixture 存在 → 读 fixture（离线兜底）；否则用 COPILOT_TOKEN 环境变量发起真实请求。
 //   凭据不索取/不落盘/不回显——用户自己放进 .env。
 import { readFileSync } from 'node:fs'
@@ -63,7 +63,7 @@ export function parseCopilotUser(
     usedPercent = clampPercent(100 - percentRemaining)
   }
 
-  // 月重置时间：PLAN 记录在顶层 quota_reset_date_utc；兼容快照内的 quota_reset_date
+  // 月重置时间：归档 PLAN 记录在顶层 quota_reset_date_utc；兼容快照内的 quota_reset_date
   const resetRaw = str(root?.['quota_reset_date_utc']) ?? str(premium['quota_reset_date'])
   const resetsAt =
     resetRaw !== undefined && !Number.isNaN(Date.parse(resetRaw))
@@ -78,7 +78,7 @@ export function parseCopilotUser(
   }
 }
 
-/** 阶段 4：真实 HTTP 已接。account.fixture 存在 → fixture 兜底（离线/测试）；
+/** 真实 HTTP 已接。account.fixture 存在 → fixture 兜底（离线/测试）；
  *  否则读 credentialEnv 指向的 COPILOT_TOKEN 发起真实请求。 */
 export async function collectCopilot(
   account: AccountConfig,
@@ -100,8 +100,8 @@ export async function collectCopilot(
       }
       const res = await fetchImpl(COPILOT_USER_URL, {
         headers: {
-          authorization: `token ${token}`, // PLAN §3：token 前缀，不是 Bearer
-          'user-agent': 't3-quota-bridge', // GitHub API 强制要求 User-Agent
+          authorization: `token ${token}`, // 归档 PLAN §3：token 前缀，不是 Bearer
+          'user-agent': 'QuotaHive', // GitHub API 强制要求 User-Agent
           accept: 'application/vnd.github+json',
         },
       })

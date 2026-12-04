@@ -1,13 +1,12 @@
-// config.yaml 读取与校验（docs/PLAN.md §4.3 AccountConfig）。
+// config.yaml 读取与校验（统一账号模型 AccountConfig）。
 // credentialEnv 只存【环境变量名】；真实凭据只在运行时从 process.env 读，
 // 不落仓库、不回显日志。
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parse } from 'yaml'
-import type { AccountConfig, AccountProvider, QuotaWindow } from './types.js'
+import type { AccountConfig, QuotaWindow } from './types.js'
 
-const PROVIDERS: readonly AccountProvider[] = ['xai', 'claude', 'codex']
 const WINDOW_KINDS: readonly string[] = ['session', 'weekly', 'monthly', 'period']
 const ENV_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/
 
@@ -27,7 +26,6 @@ export function loadAccounts(configPath: string = DEFAULT_CONFIG_PATH): AccountC
     const account: AccountConfig = {
       id: requireString(a, 'id', where),
       label: requireString(a, 'label', where),
-      provider: requireProvider(a, where),
       collector: requireString(a, 'collector', where),
     }
     if (a['credentialEnv'] !== undefined) {
@@ -58,22 +56,12 @@ export function loadAccounts(configPath: string = DEFAULT_CONFIG_PATH): AccountC
     }
     return account
   })
-  // id 即 auth_index 与缓存键，必须唯一
+  // id 即缓存键，必须唯一
   const dup = accounts.find((a, i) => accounts.findIndex((b) => b.id === a.id) !== i)
   if (dup) {
-    throw new Error(`config.yaml: 账号 id 重复："${dup.id}"（auth_index / 缓存键必须唯一）`)
+    throw new Error(`config.yaml: 账号 id 重复："${dup.id}"（缓存键必须唯一）`)
   }
   return accounts
-}
-
-export function loadManagementKey(): string {
-  const key = process.env.MANAGEMENT_KEY
-  if (!key) {
-    throw new Error(
-      'MANAGEMENT_KEY 未设置：复制 .env.example 为 .env 并填写，或用 shell 环境变量注入',
-    )
-  }
-  return key
 }
 
 function requireString(a: Record<string, unknown>, field: string, where: string): string {
@@ -90,14 +78,6 @@ function requireBoolean(a: Record<string, unknown>, field: string, where: string
     throw new Error(`${where}: ${field} 必须是布尔值`)
   }
   return v
-}
-
-function requireProvider(a: Record<string, unknown>, where: string): AccountProvider {
-  const v = requireString(a, 'provider', where)
-  if (!(PROVIDERS as readonly string[]).includes(v)) {
-    throw new Error(`${where}: provider 只能是 ${PROVIDERS.join(' / ')}（antigravity 不使用）`)
-  }
-  return v as AccountProvider
 }
 
 function requireCredentialEnv(a: Record<string, unknown>, where: string): string {

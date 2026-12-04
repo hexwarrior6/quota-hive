@@ -5,7 +5,6 @@ import path from 'node:path'
 import { collect } from '../src/collectors/index.js'
 import { collectSenseNova, parseSenseNovaPools } from '../src/collectors/sensenova.js'
 import { loadAccounts } from '../src/config.js'
-import { encodeClaude } from '../src/hub/encode.js'
 import type { AccountConfig } from '../src/types.js'
 
 const CHECKED_AT = '2026-11-15T08:00:00.000Z'
@@ -13,7 +12,6 @@ const CHECKED_AT = '2026-11-15T08:00:00.000Z'
 const account = (over: Partial<AccountConfig>): AccountConfig => ({
   id: 't',
   label: 't',
-  provider: 'claude',
   collector: 'sensenova',
   ...over,
 })
@@ -95,10 +93,9 @@ describe('collectSenseNova', () => {
     // 真实捕获数据（2026-11-15）：Lite 池 5h 已用 0，7d 已用 378.1492/1200000 ≈ 0.0315%
     assert.equal(lite.windows[0]?.usedPercent, 0)
     assert.equal(Math.round(lite.windows[1]!.usedPercent * 1e5) / 1e5, 0.03151)
-    // claude 形状编码：session + weekly 双槽位
-    const encoded = encodeClaude(main)
-    assert.equal(encoded?.five_hour?.utilization, 0)
-    assert.ok(encoded?.seven_day?.resets_at)
+    // session + weekly 双窗口
+    assert.deepEqual(main.windows.map((w) => w.kind), ['session', 'weekly'])
+    assert.ok(main.windows[1]?.resetsAt)
   })
 
   it('真实模式缺凭据 → error 快照并指明两个环境变量名', async () => {
@@ -182,13 +179,12 @@ describe('collectSenseNova', () => {
   })
 })
 
-describe('阶段 5 集成：config.yaml 商汤双池账号', () => {
+describe('config.yaml 集成：商汤双池账号', () => {
   const accounts = loadAccounts()
   it('sensenova-main / sensenova-lite：collector=sensenova 结构接线正确', () => {
     const main = accounts.find((a) => a.id === 'sensenova-main')!
     const lite = accounts.find((a) => a.id === 'sensenova-lite')!
     assert.equal(main.collector, 'sensenova')
-    assert.equal(main.provider, 'claude')
     assert.equal(main.poolFilter, 'default')
     assert.equal(lite.collector, 'sensenova')
     assert.equal(lite.poolFilter, 'dedicated')

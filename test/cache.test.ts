@@ -2,13 +2,12 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { CACHE_TTL_MS, createQuotaCache } from '../src/cache.js'
 import { createApp } from '../src/server.js'
-import { apiCall, fixture, XAI_URL } from './helpers.js'
+import { fixture } from './helpers.js'
 import type { AccountConfig, QuotaSnapshot } from '../src/types.js'
 
 const acc = (id: string): AccountConfig => ({
   id,
   label: id,
-  provider: 'xai',
   collector: 'manual',
 })
 
@@ -41,6 +40,17 @@ describe('quota cache：TTL', () => {
     assert.equal(calls, 2, '过期后应重新调上游')
   })
 
+  it('refresh 跳过 TTL 缓存', async () => {
+    let calls = 0
+    const cache = createQuotaCache(async () => {
+      calls++
+      return okSnap('a')
+    })
+    await cache.get(acc('a'))
+    await cache.get(acc('a'), { refresh: true })
+    assert.equal(calls, 2, 'refresh 应强制重新采集')
+  })
+
   it('不同账号互不影响，各自缓存', async () => {
     const seen: string[] = []
     const cache = createQuotaCache(async (a) => {
@@ -54,7 +64,7 @@ describe('quota cache：TTL', () => {
   })
 })
 
-describe('quota cache：single-flight（T3 concurrency 4 并发合并）', () => {
+describe('quota cache：single-flight（并发请求合并）', () => {
   it('同一账号并发查询只打一次上游，结果一致', async () => {
     let calls = 0
     const cache = createQuotaCache(async (a) => {
@@ -108,11 +118,11 @@ describe('quota cache：失败降级与负缓存', () => {
   })
 })
 
-// 缓存进 api-call 链路后的端点契约回归（阶段 3 门禁）
-describe('阶段 3 集成：缓存接入 api-call 链路', () => {
+// 缓存接入 /api/quotas 后的端点契约回归
+describe('缓存接入 /api/quotas 链路', () => {
   const accounts: AccountConfig[] = [
-    { id: 'xai-demo', label: 'xai-demo', provider: 'xai', collector: 'manual' },
-    { id: 'xai-broken', label: 'xai-broken', provider: 'xai', collector: 'manual' },
+    { id: 'xai-demo', label: 'xai-demo', collector: 'manual' },
+    { id: 'xai-broken', label: 'xai-broken', collector: 'manual' },
   ]
 
   function makeCachedApp(upstreamCalls: { count: number }) {
@@ -122,60 +132,48 @@ describe('阶段 3 集成：缓存接入 api-call 链路', () => {
       return fixture('snapshot-monthly.json')
     })
     return createApp({
-      managementKey: 'test-key',
       accounts,
-      resolveSnapshot: (a) => cache.get(a),
+      resolveSnapshot: (a, options) => cache.get(a, options),
     })
   }
 
-  it('成功路径：HTTP 200 + status_code 200 + body 是 JSON 字符串（经缓存路径）', async () => {
+  it('成功账号与失败账号同屏返回，HTTP 200', async () => {
     const app = makeCachedApp({ count: 0 })
-    const res = await apiCall(app, {
-      auth_index: 'xai-demo',
-      method: 'GET',
-      url: XAI_URL,
-      header: { Authorization: 'Bearer $TOKEN$' },
-    })
+    const res = await app.request('/api/quotas')
     assert.equal(res.status, 200)
-    const payload = (await res.json()) as { status_code: number; body: unknown }
-    assert.equal(payload.status_code, 200)
-    assert.equal(typeof payload.body, 'string')
-    const parsed = JSON.parse(payload.body as string) as { config: { creditUsagePercent: number } }
-    assert.equal(parsed.config.creditUsagePercent, 42.5)
+    const body = (await res.json()) as { quotas: QuotaSnapshot[] }
+    const byId = new Map(body.quotas.map((q) => [q.id, q]))
+    assert.equal(byId.get('xai-demo')?.status, 'ok')
+    assert.equal(byId.get('xai-broken')?.status, 'error')
+    assert.match(byId.get('xai-broken')?.message ?? '', /401/)
   })
 
-  it('非 2xx 降级：坏账号 status_code 502，好账号不受影响', async () => {
-    const app = makeCachedApp({ count: 0 })
-    const bad = await apiCall(app, { auth_index: 'xai-broken', url: XAI_URL })
-    const badPayload = (await bad.json()) as { status_code: number; body: string }
-    assert.equal(bad.status, 200)
-    assert.equal(badPayload.status_code, 502)
-    assert.match(badPayload.body, /401/)
-
-    const good = await apiCall(app, { auth_index: 'xai-demo', url: XAI_URL })
-    const goodPayload = (await good.json()) as { status_code: number }
-    assert.equal(goodPayload.status_code, 200)
-  })
-
-  it('T3 并发 4 路探测同一账号 → 上游只调一次，响应一致', async () => {
+  it('并发 4 路请求 → 每个账号只调一次上游，快照一致', async () => {
     const upstream = { count: 0 }
     const app = makeCachedApp(upstream)
     const results = await Promise.all(
-      [1, 2, 3, 4].map(() =>
-        apiCall(app, { auth_index: 'xai-demo', url: XAI_URL }).then((r) => r.json()),
-      ),
+      [1, 2, 3, 4].map(async () => {
+        const res = await app.request('/api/quotas')
+        return (await res.json()) as { quotas: QuotaSnapshot[] }
+      }),
     )
-    assert.equal(upstream.count, 1, '并发 4 路应被 single-flight 合并为一次上游调用')
-    for (const r of results) {
-      assert.deepEqual(r, results[0])
-    }
+    assert.equal(upstream.count, 2, '两个账号各一次上游调用（single-flight）')
+    for (const r of results) assert.deepEqual(r.quotas, results[0]!.quotas)
   })
 
-  it('TTL 内重复探测不重打上游（负缓存兜住失败账号）', async () => {
+  it('TTL 内重复请求不重打上游（失败账号负缓存）', async () => {
     const upstream = { count: 0 }
     const app = makeCachedApp(upstream)
-    await apiCall(app, { auth_index: 'xai-broken', url: XAI_URL })
-    await apiCall(app, { auth_index: 'xai-broken', url: XAI_URL })
-    assert.equal(upstream.count, 1, '失败快照在 TTL 内不应重试上游')
+    await app.request('/api/quotas')
+    await app.request('/api/quotas')
+    assert.equal(upstream.count, 2, '两个账号各一次，TTL 内不重试')
+  })
+
+  it('?refresh=1 强制重新采集', async () => {
+    const upstream = { count: 0 }
+    const app = makeCachedApp(upstream)
+    await app.request('/api/quotas')
+    await app.request('/api/quotas?refresh=1')
+    assert.equal(upstream.count, 4, '两个账号各刷新一次')
   })
 })

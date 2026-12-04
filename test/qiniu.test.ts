@@ -5,7 +5,6 @@ import path from 'node:path'
 import { collect } from '../src/collectors/index.js'
 import { collectQiniu, parseQiniuTokenUsage } from '../src/collectors/qiniu.js'
 import { loadAccounts } from '../src/config.js'
-import { encodeXai } from '../src/hub/encode.js'
 import type { AccountConfig } from '../src/types.js'
 
 const CHECKED_AT = '2026-11-15T08:00:00.000Z'
@@ -14,7 +13,6 @@ const NOW = new Date(CHECKED_AT)
 const account = (over: Partial<AccountConfig>): AccountConfig => ({
   id: 't',
   label: 't',
-  provider: 'xai',
   collector: 'qiniu',
   ...over,
 })
@@ -95,12 +93,11 @@ describe('collectQiniu', () => {
     assert.equal(snap.status, 'ok')
     assert.equal(snap.windows[0]?.kind, 'period')
     assert.equal(snap.windows[0]?.usedPercent, 1.53)
-    const encoded = encodeXai(snap)
-    assert.equal(encoded?.config.currentPeriod?.type, 'USAGE_PERIOD_TYPE_DAILY')
-    assert.ok(encoded?.config.currentPeriod?.end)
+    assert.ok(snap.windows[0]?.resetsAt)
+    assert.equal(new Date(snap.windows[0]!.resetsAt!).getHours(), 0)
   })
 
-  it('真实模式缺凭据 → error 快照并指明环境变量名（不炸进程，T3 可见）', async () => {
+  it('真实模式缺凭据 → error 快照并指明环境变量名（不炸进程）', async () => {
     const keys = ['QINIU_API_KEY'] as const
     const saved: Array<[string, string | undefined]> = keys.map((k) => [k, process.env[k]])
     for (const [k] of saved) delete process.env[k]
@@ -167,7 +164,7 @@ describe('collectQiniu', () => {
   })
 })
 
-describe('阶段 4 集成：config.yaml 三账号（qiniu 换真 collector）', () => {
+describe('config.yaml 集成：qiniu 账号', () => {
   const accounts = loadAccounts()
   it('qiniu-main 的 collector 已指向 qiniu，且配置了每日 Token 总额', () => {
     const q = accounts.find((a) => a.id === 'qiniu-main')!
@@ -175,7 +172,7 @@ describe('阶段 4 集成：config.yaml 三账号（qiniu 换真 collector）', 
     assert.equal(q.dailyTokenLimit, 100_000_000)
     assert.equal(q.modelFilter, 'conatus')
   })
-  it('全链路（合成 fixture 账号）：collect → encodeXai DAILY', async () => {
+  it('全链路（合成 fixture 账号）：collect → period 窗口', async () => {
     const fixtureAbs = path.join(
       path.dirname(fileURLToPath(import.meta.url)),
       '../fixtures/qiniu-responses.json',
@@ -189,6 +186,7 @@ describe('阶段 4 集成：config.yaml 三账号（qiniu 换真 collector）', 
       }),
     )
     assert.equal(snap.status, 'ok')
-    assert.equal(encodeXai(snap)?.config.currentPeriod?.type, 'USAGE_PERIOD_TYPE_DAILY')
+    assert.equal(snap.windows[0]?.kind, 'period')
+    assert.equal(snap.windows[0]?.usedPercent, 1.53)
   })
 })

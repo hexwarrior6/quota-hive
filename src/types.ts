@@ -1,11 +1,11 @@
-// 统一内部模型（docs/PLAN.md §4.3）
+// 统一内部模型（与任何客户端无关，App / CLI 都消费它）
 
 export type WindowKind = 'session' | 'weekly' | 'monthly' | 'period'
 
 export type QuotaWindow = {
   kind: WindowKind
   usedPercent: number // 0–100 已用
-  resetsAt?: string // ISO 时间，用作 T3 的重置时间
+  resetsAt?: string // ISO 时间，客户端用来显示重置倒计时
 }
 
 export type QuotaSnapshot = {
@@ -16,22 +16,19 @@ export type QuotaSnapshot = {
   message?: string
   checkedAt: string // ISO
   windows: QuotaWindow[]
-  balance?: { value: number; currency: string } // 余额型（无上限百分比），xai 形状装不下
+  balance?: { value: number; currency: string } // 余额型（无上限百分比）
 }
 
-export type AccountProvider = 'xai' | 'claude' | 'codex'
-
 export type AccountConfig = {
-  id: string // = auth_index，T3 用它调 api-call
-  label: string // 显示名，塞进 auth-files 的 email 字段
-  provider: AccountProvider
+  id: string // 账号唯一标识，也是缓存键
+  label: string // 显示名
   collector: string // 用哪个上游 adapter
   /** 凭据所在的【环境变量名】，不含明文。manual 等无凭据的 collector 可省略 */
   credentialEnv?: string
   disabled?: boolean
-  /** collector: manual —— 静态占位额度（阶段 4/5 换真 collector） */
+  /** collector: manual —— 静态占位额度 */
   staticWindows?: QuotaWindow[]
-  /** collector: copilot / qiniu —— 阶段 2/4 的上游替身：指向"上游会返回的 JSON"（路径相对 config.yaml） */
+  /** collector: copilot / qiniu —— 上游替身：指向"上游会返回的 JSON"（路径相对 config.yaml） */
   fixture?: string
   /** collector: qiniu —— 活动每日免费 Token 额度（赠送上限不走 API，需配置；每日零点重置） */
   dailyTokenLimit?: number

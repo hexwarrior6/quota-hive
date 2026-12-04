@@ -1,4 +1,4 @@
-// 七牛云 AI 大模型推理 collector（阶段 4，docs/PLAN.md §3 七牛云行）。
+// 七牛云 AI 大模型推理 collector（docs/archive/PLAN-t3.md §3 七牛云行）。
 // 额度模型（控制台模型页确认）：Conatus Free 限时免费模型（qiniu/conatus-free，活动至 11 月底），
 // 仅消耗"活动每日免费 Token 额度"（1 亿 token/天，每日零点重置；不足直接拒绝请求，
 // 不扣余额/资源包/订阅）。该赠送上限不走 API —— 剩余 = 配置的每日 Token 总额 − 官方用量接口的当日消耗。
@@ -6,7 +6,7 @@
 //        Authorization: Bearer <sk- API Key>（模型调用 Key，与 Claude Code 同一把）
 // 官方提示"当天数据可能存在延迟"——剩余量可能滞后数小时；重置倒计时不受影响。
 // 凭据：一个环境变量（config 的 credentialEnv 直接是变量名，如 QINIU_API_KEY）。
-// 阶段 4：fixture 替身先行；用户把 QINIU_API_KEY 放进 .env 并去掉 fixture 后走真实 HTTP。
+// fixture 替身先行；用户把 QINIU_API_KEY 放进 .env 并去掉 fixture 后走真实 HTTP。
 import { readFileSync } from 'node:fs'
 import type { AccountConfig, QuotaSnapshot } from '../types.js'
 import { resolveResetsAt } from './resetTime.js'

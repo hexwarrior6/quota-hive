@@ -4,7 +4,6 @@ import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 import { collectCopilot, parseCopilotUser } from '../src/collectors/copilot.js'
 import { loadAccounts } from '../src/config.js'
-import { encodeXai } from '../src/hub/encode.js'
 import type { AccountConfig } from '../src/types.js'
 
 const CHECKED_AT = '2026-11-15T08:00:00.000Z'
@@ -12,7 +11,6 @@ const CHECKED_AT = '2026-11-15T08:00:00.000Z'
 const account = (over: Partial<AccountConfig>): AccountConfig => ({
   id: 't',
   label: 't',
-  provider: 'xai',
   collector: 'copilot',
   ...over,
 })
@@ -23,7 +21,7 @@ const copilotPayload = (premium: Record<string, unknown>) => ({
   quota_reset_date_utc: '2026-12-01T00:00:00Z',
 })
 
-describe('parseCopilotUser（回归：PLAN §3 字段语义）', () => {
+describe('parseCopilotUser（回归：归档 PLAN §3 字段语义）', () => {
   it('percent_remaining → monthly 已用 50%', () => {
     const snap = parseCopilotUser(copilotPayload({ entitlement: 300, remaining: 150, percent_remaining: 50, unlimited: false }), CHECKED_AT)
     assert.equal(snap.status, 'ok')
@@ -48,7 +46,6 @@ describe('collectCopilot', () => {
     assert.equal(snap.status, 'ok')
     assert.equal(snap.windows[0]?.kind, 'monthly')
     assert.equal(snap.windows[0]?.usedPercent, 50)
-    assert.equal(encodeXai(snap)?.config.currentPeriod?.type, 'USAGE_PERIOD_TYPE_MONTHLY')
   })
 
   it('真实模式缺凭据 → error 快照并指明环境变量名', async () => {
@@ -103,12 +100,11 @@ describe('collectCopilot', () => {
   })
 })
 
-describe('阶段 4 追加集成：config.yaml copilot 接线', () => {
+describe('config.yaml 集成：copilot 接线', () => {
   const accounts = loadAccounts()
   it('copilot-main：真实模式就绪（credentialEnv 指向 COPILOT_TOKEN，无 fixture）', () => {
     const c = accounts.find((a) => a.id === 'copilot-main')!
     assert.equal(c.collector, 'copilot')
-    assert.equal(c.provider, 'xai')
     assert.equal(c.credentialEnv, 'COPILOT_TOKEN')
     assert.equal(c.fixture, undefined)
   })
