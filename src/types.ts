@@ -4,6 +4,7 @@ export type WindowKind = 'session' | 'weekly' | 'monthly' | 'period'
 
 export type QuotaWindow = {
   kind: WindowKind
+  label?: string // 可选自定义窗口名称，优先于前端默认 kind 标签
   usedPercent: number // 0–100 已用
   resetsAt?: string // ISO 时间，客户端用来显示重置倒计时
 }

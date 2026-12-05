@@ -1,0 +1,19 @@
+{
+  "id": "tokenharbor",
+  "name": "Token Harbor",
+  "monogram": "TH",
+  "platform": "tokenharbor",
+  "description": "Token Harbor Agent Pass 额度与钱包余额查询（/api/me/free-tier + /api/wallet/live）",
+  "entry": "index.ts",
+  "credential": {
+    "required": true,
+    "envHint": "TOKENHARBOR_COOKIE（tokenharbor.ai 已登录页面的请求 Cookie 头）"
+  },
+  "params": {
+    "includeFreeAllowance": {
+      "type": "boolean",
+      "required": false,
+      "description": "是否同时展示 Free model allowance 窗口（默认 true）"
+    }
+  }
+}

@@ -45,13 +45,18 @@ function pickPool(pools: Pool[], poolFilter: string | undefined): Pool | undefin
   )
 }
 
-function windowFrom(pw: PoolWindow | undefined, kind: QuotaWindow['kind']): QuotaWindow | null {
+function windowFrom(
+  pw: PoolWindow | undefined,
+  kind: QuotaWindow['kind'],
+  label: string,
+): QuotaWindow | null {
   const used = parseNum(pw?.used)
   const limit = parseNum(pw?.limit)
   if (used === undefined || limit === undefined || limit <= 0) return null
   const resetEpoch = parseNum(pw?.reset_at)
   return {
     kind,
+    label,
     usedPercent: clampPercent((used / limit) * 100),
     ...(resetEpoch !== undefined && resetEpoch > 0
       ? { resetsAt: new Date(resetEpoch * 1000).toISOString() }
@@ -68,9 +73,10 @@ export function parseSenseNovaPools(
     throw new Error('pool-usage 响应缺少 pools 数组（响应结构可能已变化）')
   }
   const pool = pickPool(pools, opts.poolFilter)
-  const windows = [windowFrom(pool?.window_5h, 'session'), windowFrom(pool?.window_7d, 'weekly')].filter(
-    (w): w is QuotaWindow => w !== null,
-  )
+  const windows = [
+    windowFrom(pool?.window_5h, 'session', '5小时额度'),
+    windowFrom(pool?.window_7d, 'weekly', '周额度'),
+  ].filter((w): w is QuotaWindow => w !== null)
   if (windows.length === 0) {
     throw new Error(`积分池 "${String(pool?.name ?? pool?.id ?? '?')}" 缺少可用的 5h/7d 窗口字段`)
   }

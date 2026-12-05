@@ -153,7 +153,7 @@ function renderWindow(w) {
 
   return el('div', { class: 'window' }, [
     el('div', { class: 'window-head' }, [
-      el('span', { class: 'window-kind', text: KIND_LABEL[w.kind] || w.kind }),
+      el('span', { class: 'window-kind', text: w.label || KIND_LABEL[w.kind] || w.kind }),
       el('span', { class: 'window-pct' }, [
         String(Math.round(used)),
         el('span', { class: 'unit', text: '%' }),

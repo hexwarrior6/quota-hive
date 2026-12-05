@@ -11,16 +11,16 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
 const KIT_PATH = path.join(REPO_ROOT, 'src', 'kit.ts')
 
 describe('插件系统（plugins/ 自动发现、校验与热重载）', () => {
-  it('默认目录自动发现 4 个内置插件并校验当前 config.yaml', async () => {
+  it('默认目录自动发现 5 个内置插件并校验当前 config.yaml', async () => {
     const registry = await createPluginRegistry()
     const ids = registry
       .list()
       .map((p) => p.id)
       .sort()
-    assert.deepEqual(ids, ['copilot', 'manual', 'qiniu', 'sensenova'])
+    assert.deepEqual(ids, ['copilot', 'manual', 'qiniu', 'sensenova', 'tokenharbor'])
 
     const accounts = loadAccounts(undefined, { registry })
-    assert.equal(accounts.length, 4)
+    assert.equal(accounts.length, 5)
   })
 
   it('放入新插件目录并 reload() 后立即可采集，且自动注入 platformName 与 monogram', async () => {

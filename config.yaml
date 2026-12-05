@@ -38,3 +38,12 @@ accounts:
     params:
       poolFilter: dedicated       # Flash-Lite 专用积分池
     disabled: false
+
+  # Token Harbor：Agent Pass 每周额度 + Free model allowance + 钱包余额
+  - id: tokenharbor-main
+    label: Token Harbor · Agent Pass
+    collector: tokenharbor
+    credentialEnv: TOKENHARBOR_COOKIE
+    params:
+      includeFreeAllowance: true
+    disabled: false

@@ -57,10 +57,10 @@ describe('parseSenseNovaPools（池选择 + 窗口映射）', () => {
     const snap = parseSenseNovaPools(resp, { poolFilter: 'default', checkedAt: CHECKED_AT })
     assert.equal(snap.status, 'ok')
     assert.deepEqual(
-      snap.windows.map((w) => [w.kind, Math.round(w.usedPercent * 1000) / 1000]),
+      snap.windows.map((w) => [w.kind, w.label, Math.round(w.usedPercent * 1000) / 1000]),
       [
-        ['session', 0],
-        ['weekly', 0.476],
+        ['session', '5小时额度', 0],
+        ['weekly', '周额度', 0.476],
       ],
     )
   })
