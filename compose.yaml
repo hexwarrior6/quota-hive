@@ -8,6 +8,7 @@ services:
     env_file:
       - .env
     environment:
+      TZ: ${TZ:-Asia/Shanghai}
       HOST: 0.0.0.0
       PORT: 7860
       SENSENOVA_TOKEN_FILE: /data/sensenova-token.json
