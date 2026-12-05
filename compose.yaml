@@ -1,7 +1,7 @@
 services:
-  quotahive:
+  quota-hive:
     build: .
-    container_name: quotahive
+    container_name: quota-hive
     restart: unless-stopped
     ports:
       - "127.0.0.1:${PORT:-7860}:7860"
