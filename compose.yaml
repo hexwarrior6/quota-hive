@@ -1,0 +1,17 @@
+services:
+  quotahive:
+    build: .
+    container_name: quotahive
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${PORT:-7860}:7860"
+    env_file:
+      - .env
+    environment:
+      HOST: 0.0.0.0
+      PORT: 7860
+      SENSENOVA_TOKEN_FILE: /data/sensenova-token.json
+    volumes:
+      - ./config.yaml:/app/config.yaml
+      - ./plugins:/app/plugins
+      - ./data:/data

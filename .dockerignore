@@ -1,0 +1,8 @@
+.git
+.env
+node_modules
+data
+.DS_Store
+*.log
+sensenova-token.json
+.sensenova-token.seed-*.json

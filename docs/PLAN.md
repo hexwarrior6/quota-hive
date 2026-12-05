@@ -114,7 +114,7 @@ PWA 与 API 同源时无需额外配置；单独托管 PWA 时在设置里填引
 3. ✅ 插件目录 + `kit.ts` 契约：外置 collector 自动注册、热重载、前端零硬编码 + `.agents/skills/quotahive-add-provider`
 4. 浏览器型 collector：按需启动 + `storageState`
 5. 凭据生命周期与健康状态
-6. CLI / 部署（Docker 在 Linux，Mac 直接 launchd）
+6. ✅ CLI / 部署（Docker + `compose.yaml`，支持挂载 `config.yaml`、`plugins/` 与 `data/`）
 
 ---
 
@@ -129,10 +129,10 @@ PWA 与 API 同源时无需额外配置；单独托管 PWA 时在设置里填引
 - `/api/*` 用 `API_TOKEN` Bearer 鉴权；`/health` 与静态资源放行
 - 商汤 refresh_token 自动续期已落地并实测：强制过期 → 换新 → 轮换落盘 → 两池采集正常
 - 插件 manifest（`plugin.json`）与 `params` schema 校验已落地，4 个现有提供商已迁至 `plugins/`
+- 容器化部署文件（`Dockerfile` + `compose.yaml` + `.dockerignore`）已补齐，面向 `127.0.0.1:7860` + Cloudflare Tunnel
 
 **待定**
 
-- 部署位置（Mac 常驻 vs Linux 服务器）
 - 是否加 PWA 推送 / 低额度提醒
 
 ---
