@@ -40,6 +40,7 @@ public/ ──→ 同源静态托管（PWA）
 ```
 
 - `collectors/`：每平台一个 adapter，产出统一快照。解析逻辑与客户端无关。
+- `sensenova-auth.ts`：商汤 refresh_token 自动续期（3h 轮换、原子落盘、single-flight）。
 - `cache.ts`：5 分钟 TTL + single-flight + 负缓存；`?refresh=1` 强制刷新。
 - `server.ts`：只做 HTTP 暴露，不做平台特定编码；同时托管 `public/`。
 - `public/`：零构建 PWA（原生 HTML/CSS/JS），直接消费 `QuotaSnapshot[]`。
@@ -93,6 +94,12 @@ PWA 与 API 同源时无需额外配置；单独托管 PWA 时在设置里填引
 - `config.yaml`：账号列表、collector、`credentialEnv`（只写环境变量名）。
 - `.env` / shell：真实密钥；不进仓库、不回显日志。
 - 单账号失败 → error 快照；401/403 不做自动重试风暴。
+- 商汤额度接口只认控制台 JWT（约 3h）。控制台前端不保存 `refresh_token`，但
+  `/oauth2/token` 的授权码响应会返回（scope 含 `offline_access`）。
+  一次性截获后注入：
+  `npm run sensenova:token -- <refresh_token>`，
+  凭据写入 `~/.config/quotahive/sensenova-token.json`（0600），之后每 3h 纯 HTTP 换新并轮换。
+  两个商汤池共用一份，single-flight 防止并发重复刷新。
 - 后续：凭据健康状态（最后成功时间、是否过期），避免"静默显示旧数据"。
 
 ---
@@ -117,6 +124,7 @@ PWA 与 API 同源时无需额外配置；单独托管 PWA 时在设置里填引
 - 缓存、single-flight、负缓存行为
 - 客户端选型：PWA（免签名、可托管、iOS 浏览器直接可用），不做 Flutter 双端
 - `/api/*` 用 `API_TOKEN` Bearer 鉴权；`/health` 与静态资源放行
+- 商汤 refresh_token 自动续期已落地并实测：强制过期 → 换新 → 轮换落盘 → 两池采集正常
 
 **待定**
 

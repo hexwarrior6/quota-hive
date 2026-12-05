@@ -4,3 +4,7 @@ node_modules/
 dist/
 *.log
 .DS_Store
+
+# 商汤 refresh_token 凭据（默认在 ~/.config/quotahive，这里兜底）
+sensenova-token.json
+.sensenova-token.seed-*.json

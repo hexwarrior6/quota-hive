@@ -25,10 +25,11 @@ accounts:
 
   # 商汤日日新 Token Plan（免费档）：官方无公开额度 API，控制台接口
   # /lite/console/v1/tokenplan/pool-usage。两个积分池各带 5h+7d 窗口（周窗口控制台确认存在）。
-  # 真实模式已启用（2026-11-15）。凭据（credentialEnv 基名 → 两个变量，自动回退）：
-  #   SENSENOVA_API_KEY —— sk- 模型 Key（优先尝试；若可用则长期有效）
-  #   SENSENOVA_CONSOLE_TOKEN —— 控制台 JWT（3h TTL，过期后该账号返回 error 快照，重取：
-  #   ego 窗口 49 留着控制台，说一声即可重新复制到剪贴板）
+  # 真实模式已启用（2026-11-15）。凭据（credentialEnv 基名 → 按序尝试）：
+  #   refresh_token 自动续期 —— ~/.config/quotahive/sensenova-token.json（0600），
+  #     每 3 小时纯 HTTP 换新并轮换；两个池共用一份。注入：npm run sensenova:token -- <refresh_token>
+  #   SENSENOVA_CONSOLE_TOKEN —— 可选静态兜底 JWT（3h TTL）
+  #   SENSENOVA_API_KEY —— sk- 模型 Key；额度接口不接受（401），QuotaHive 不需要
   - id: sensenova-main
     label: 通用池 · 商汤
     collector: sensenova

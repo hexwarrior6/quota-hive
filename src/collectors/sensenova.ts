@@ -8,10 +8,13 @@
 // 窗口映射：window_5h → {kind:"session"}，window_7d → {kind:"weekly"}；
 //   usedPercent = used/limit*100（用户 2026-11-15 控制台确认周窗口真实存在，官方 FAQ 漏写）。
 // 凭据（credentialEnv 为基名，如 SENSENOVA；按序尝试，401/403 自动回退）：
-//   1) <base>_API_KEY —— sk- 模型 Key（Claude Code 同款；能否调此接口未证实，若可用则长期有效）
-//   2) <base>_CONSOLE_TOKEN —— 控制台 OIDC JWT（TTL 3 小时，过期账号 unavailable，需重取）
+//   1) refresh_token 自动续期 —— 凭据文件 ~/.config/quotahive/sensenova-token.json
+//      （或 SENSENOVA_REFRESH_TOKEN 种子），每 3 小时纯 HTTP 换新，见 src/sensenova-auth.ts
+//   2) <base>_CONSOLE_TOKEN —— 控制台 OIDC JWT（TTL 3 小时，未配置续期时的静态兜底）
+//   3) <base>_API_KEY —— sk- 模型 Key（额度接口不接受，仅作兼容回退）
 // fixture 替身先行（fixtures/sensenova-pool-usage.json 为真实捕获响应）。
 import { readFileSync } from 'node:fs'
+import { getSenseNovaAccessToken, refreshSenseNovaToken } from '../sensenova-auth.js'
 import type { AccountConfig, QuotaSnapshot, QuotaWindow } from '../types.js'
 
 const POOL_USAGE_URL = 'https://platform.sensenova.cn/lite/console/v1/tokenplan/pool-usage'
@@ -120,36 +123,62 @@ export async function collectSenseNova(
       resp = parsed['poolUsage'] ?? parsed
     } else {
       const base = account.credentialEnv ?? 'SENSENOVA'
-      const candidates = [
-        { env: `${base}_API_KEY`, label: `${base}_API_KEY`, hint: 'sk- 模型 Key（Claude Code 同款）' },
-        {
-          env: `${base}_CONSOLE_TOKEN`,
-          label: `${base}_CONSOLE_TOKEN`,
-          hint: '控制台 JWT（F12 → localStorage.access_token，3 小时过期需重取）',
-        },
-      ]
-        .map((c) => ({ ...c, value: process.env[c.env] }))
-        .filter((c): c is typeof c & { value: string } => c.value !== undefined)
+      type Candidate = {
+        label: string
+        value: string
+        /** 凭据被拒时强制续期，返回新 token；无自动续期能力则省略。 */
+        renew?: () => Promise<string | null>
+      }
+      const candidates: Candidate[] = []
+      const authErrors: string[] = []
+
+      // 优先：refresh_token 自动续期（两个商汤账号共用一份，single-flight 去重）
+      try {
+        const auto = await getSenseNovaAccessToken(fetchImpl)
+        if (auto) {
+          candidates.push({
+            label: 'refresh_token 自动续期',
+            value: auto,
+            renew: () => refreshSenseNovaToken(fetchImpl),
+          })
+        }
+      } catch (err) {
+        authErrors.push(`refresh_token 续期 → ${err instanceof Error ? err.message : String(err)}`)
+      }
+
+      for (const env of [`${base}_CONSOLE_TOKEN`, `${base}_API_KEY`]) {
+        const value = process.env[env]
+        if (value !== undefined) candidates.push({ label: env, value })
+      }
+
       if (candidates.length === 0) {
         throw new Error(
-          `缺少环境变量 ${base}_API_KEY 或 ${base}_CONSOLE_TOKEN（商汤凭据二选一：sk- Key 优先，控制台 JWT 3h TTL）`,
+          authErrors.length > 0
+            ? `商汤凭据不可用（${authErrors.join('；')}）。重新注入 refresh_token：npm run sensenova:token -- <refresh_token>`
+            : `缺少商汤凭据：请注入 refresh_token（npm run sensenova:token -- <refresh_token>）或设置 ${base}_CONSOLE_TOKEN`,
         )
       }
-      const authErrors: string[] = []
+
       resp = await (async () => {
         for (const c of candidates) {
           try {
             return await fetchPoolUsage(c.value, fetchImpl)
           } catch (err) {
-            if (err instanceof Error && err.name === 'SenseNovaAuth') {
-              authErrors.push(`${c.label} → HTTP ${(err as Error & { message: string }).message.slice(5)}`)
-              continue // 该凭据被拒，尝试下一个
+            if (!(err instanceof Error && err.name === 'SenseNovaAuth')) throw err
+            const status = err.message.slice(5)
+            authErrors.push(`${c.label} → HTTP ${status}`)
+            if (!c.renew) continue // 该凭据被拒，尝试下一个
+            // 自动续期凭据：强制刷新一次再重试，refresh_token 可能被服务端提前作废
+            try {
+              const next = await c.renew()
+              if (next) return await fetchPoolUsage(next, fetchImpl)
+            } catch (renewErr) {
+              authErrors.push(`续期重试 → ${renewErr instanceof Error ? renewErr.message : String(renewErr)}`)
             }
-            throw err
           }
         }
         throw new Error(
-          `商汤凭据全部被拒（${authErrors.join('；')}）。sk- Key 若不可用，请从控制台 F12 → localStorage.access_token 重取 JWT 放入 ${base}_CONSOLE_TOKEN`,
+          `商汤凭据全部被拒（${authErrors.join('；')}）。重新注入 refresh_token：npm run sensenova:token -- <refresh_token>`,
         )
       })()
     }

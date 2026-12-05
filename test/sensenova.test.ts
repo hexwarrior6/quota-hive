@@ -1,13 +1,22 @@
-import { describe, it } from 'node:test'
+import { beforeEach, describe, it } from 'node:test'
 import assert from 'node:assert/strict'
+import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 import { collect } from '../src/collectors/index.js'
 import { collectSenseNova, parseSenseNovaPools } from '../src/collectors/sensenova.js'
 import { loadAccounts } from '../src/config.js'
+import { resetSenseNovaAuthCache } from '../src/sensenova-auth.js'
 import type { AccountConfig } from '../src/types.js'
 
 const CHECKED_AT = '2026-11-15T08:00:00.000Z'
+
+// 隔离真实凭据文件：测试不应读取/轮换 ~/.config/quotahive/sensenova-token.json
+beforeEach(() => {
+  process.env['SENSENOVA_TOKEN_FILE'] = path.join(tmpdir(), `qh-sensenova-test-none-${process.pid}.json`)
+  delete process.env['SENSENOVA_REFRESH_TOKEN']
+  resetSenseNovaAuthCache()
+})
 
 const account = (over: Partial<AccountConfig>): AccountConfig => ({
   id: 't',
@@ -98,14 +107,14 @@ describe('collectSenseNova', () => {
     assert.ok(main.windows[1]?.resetsAt)
   })
 
-  it('真实模式缺凭据 → error 快照并指明两个环境变量名', async () => {
+  it('真实模式缺凭据 → error 快照并指明注入方式', async () => {
     const keys = ['SENSENOVA_API_KEY', 'SENSENOVA_CONSOLE_TOKEN'] as const
     const saved: Array<[string, string | undefined]> = keys.map((k) => [k, process.env[k]])
     for (const [k] of saved) delete process.env[k]
     try {
       const snap = await collectSenseNova(account({ credentialEnv: 'SENSENOVA' }))
       assert.equal(snap.status, 'error')
-      assert.match(snap.message ?? '', /SENSENOVA_API_KEY/)
+      assert.match(snap.message ?? '', /refresh_token|SENSENOVA_CONSOLE_TOKEN/)
     } finally {
       for (const [k, v] of saved) {
         if (v !== undefined) process.env[k] = v
@@ -113,7 +122,7 @@ describe('collectSenseNova', () => {
     }
   })
 
-  it('真实模式：优先 sk- Key，被拒后自动回退控制台 JWT（mock fetch）', async () => {
+  it('真实模式：控制台 JWT 优先，被拒后回退 sk- Key（mock fetch）', async () => {
     const saved: Array<[string, string | undefined]> = [
       ['SENSENOVA_API_KEY', process.env['SENSENOVA_API_KEY']],
       ['SENSENOVA_CONSOLE_TOKEN', process.env['SENSENOVA_CONSOLE_TOKEN']],
@@ -125,7 +134,7 @@ describe('collectSenseNova', () => {
       const fakeFetch = (async (_url: string | URL, init?: RequestInit) => {
         const auth = String((init?.headers as Record<string, string>)['authorization'])
         authAttempts.push(auth)
-        if (auth.endsWith('sk-sensenova-key')) {
+        if (auth.endsWith('console-jwt-token')) {
           return new Response('unauthorized', { status: 401 })
         }
         return new Response(
@@ -147,9 +156,9 @@ describe('collectSenseNova', () => {
       assert.equal(snap.status, 'ok')
       assert.equal(snap.windows[0]?.usedPercent, 25) // 30000/120000
       assert.equal(snap.windows[1]?.usedPercent, 50) // 600000/1200000
-      assert.equal(authAttempts.length, 2, 'sk- 被拒后应再试控制台 JWT')
-      assert.match(authAttempts[0]!, /Bearer sk-sensenova-key$/)
-      assert.match(authAttempts[1]!, /Bearer console-jwt-token$/)
+      assert.equal(authAttempts.length, 2, '控制台 JWT 被拒后应回退 sk- Key')
+      assert.match(authAttempts[0]!, /Bearer console-jwt-token$/)
+      assert.match(authAttempts[1]!, /Bearer sk-sensenova-key$/)
     } finally {
       for (const [k, v] of saved) {
         if (v !== undefined) process.env[k] = v
@@ -158,7 +167,7 @@ describe('collectSenseNova', () => {
     }
   })
 
-  it('两把凭据都被拒 → error 快照带重取指引', async () => {
+  it('两把凭据都被拒 → error 快照带重新注入指引', async () => {
     const saved: Array<[string, string | undefined]> = [
       ['SENSENOVA_API_KEY', process.env['SENSENOVA_API_KEY']],
       ['SENSENOVA_CONSOLE_TOKEN', process.env['SENSENOVA_CONSOLE_TOKEN']],
@@ -169,7 +178,7 @@ describe('collectSenseNova', () => {
       const fakeFetch = (async () => new Response('unauthorized', { status: 401 })) as unknown as typeof fetch
       const snap = await collectSenseNova(account({ credentialEnv: 'SENSENOVA' }), fakeFetch)
       assert.equal(snap.status, 'error')
-      assert.match(snap.message ?? '', /重取/)
+      assert.match(snap.message ?? '', /重新注入|重取/)
     } finally {
       for (const [k, v] of saved) {
         if (v !== undefined) process.env[k] = v
