@@ -1,5 +1,5 @@
 // 只缓存应用外壳；/api/* 永远走网络，避免把额度数据缓存成过期值。
-const CACHE = 'quotahive-shell-v4'
+const CACHE = 'quotahive-shell-v5'
 const SHELL = [
   '/',
   '/index.html',
@@ -11,6 +11,7 @@ const SHELL = [
   '/icons/icon.svg',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
+  '/icons/icon-maskable-512.png',
 ]
 
 self.addEventListener('install', (event) => {
