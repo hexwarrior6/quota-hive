@@ -1,25 +1,44 @@
-// config.yaml 读取与校验（统一账号模型 AccountConfig）。
+// config.yaml 读取与校验（统一账号模型 AccountConfig，完全解耦具体提供商）。
 // credentialEnv 只存【环境变量名】；真实凭据只在运行时从 process.env 读，
 // 不落仓库、不回显日志。
+// 插件参数优先写在 `params:` 块中；为兼容旧写法，顶层自定义字段也会自动并入 `params`。
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parse } from 'yaml'
-import type { AccountConfig, QuotaWindow } from './types.js'
+import type { PluginRegistry } from './plugins.js'
+import type { AccountConfig } from './types.js'
 
-const WINDOW_KINDS: readonly string[] = ['session', 'weekly', 'monthly', 'period']
 const ENV_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/
+const CORE_KEYS = new Set([
+  'id',
+  'label',
+  'collector',
+  'credentialEnv',
+  'disabled',
+  'fixture',
+  'params',
+])
 
 const DEFAULT_CONFIG_PATH = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   '../config.yaml',
 )
 
-export function loadAccounts(configPath: string = DEFAULT_CONFIG_PATH): AccountConfig[] {
-  const doc = parse(readFileSync(configPath, 'utf8')) as { accounts?: unknown }
-  if (!Array.isArray(doc.accounts) || doc.accounts.length === 0) {
+export function resolveConfigPath(configPath: string = DEFAULT_CONFIG_PATH): string {
+  return path.resolve(configPath)
+}
+
+export function loadAccounts(
+  configPath: string = DEFAULT_CONFIG_PATH,
+  options: { registry?: PluginRegistry } = {},
+): AccountConfig[] {
+  const resolved = resolveConfigPath(configPath)
+  const doc = parse(readFileSync(resolved, 'utf8')) as { accounts?: unknown }
+  if (!Array.isArray(doc?.accounts) || doc.accounts.length === 0) {
     throw new Error('config.yaml: 需要非空的 accounts 数组')
   }
+
   const accounts: AccountConfig[] = doc.accounts.map((raw, index) => {
     const a = raw as Record<string, unknown>
     const where = `config.yaml accounts[${index}]`
@@ -28,39 +47,51 @@ export function loadAccounts(configPath: string = DEFAULT_CONFIG_PATH): AccountC
       label: requireString(a, 'label', where),
       collector: requireString(a, 'collector', where),
     }
+
     if (a['credentialEnv'] !== undefined) {
       account.credentialEnv = requireCredentialEnv(a, where)
     }
     if (a['fixture'] !== undefined) {
       // 相对 config.yaml 所在目录解析成绝对路径，collector 与启动目录解耦
-      account.fixture = path.resolve(path.dirname(configPath), requireString(a, 'fixture', where))
-    }
-    if (a['staticWindows'] !== undefined) {
-      account.staticWindows = requireStaticWindows(a['staticWindows'], where)
-    }
-    if (a['dailyTokenLimit'] !== undefined) {
-      const v = a['dailyTokenLimit']
-      if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0) {
-        throw new Error(`${where}: dailyTokenLimit 必须是正数（每日免费 Token 额度）`)
-      }
-      account.dailyTokenLimit = v
-    }
-    if (a['modelFilter'] !== undefined) {
-      account.modelFilter = requireString(a, 'modelFilter', where)
-    }
-    if (a['poolFilter'] !== undefined) {
-      account.poolFilter = requireString(a, 'poolFilter', where)
+      account.fixture = path.resolve(path.dirname(resolved), requireString(a, 'fixture', where))
     }
     if (a['disabled'] !== undefined) {
       account.disabled = requireBoolean(a, 'disabled', where)
     }
+
+    const params: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(a)) {
+      if (!CORE_KEYS.has(k) && v !== undefined) {
+        params[k] = v
+      }
+    }
+    if (a['params'] !== undefined) {
+      if (!a['params'] || typeof a['params'] !== 'object' || Array.isArray(a['params'])) {
+        throw new Error(`${where}: params 必须是键值对象`)
+      }
+      Object.assign(params, a['params'] as Record<string, unknown>)
+    }
+    if (Object.keys(params).length > 0) {
+      account.params = params
+    }
+
     return account
   })
+
   // id 即缓存键，必须唯一
   const dup = accounts.find((a, i) => accounts.findIndex((b) => b.id === a.id) !== i)
   if (dup) {
     throw new Error(`config.yaml: 账号 id 重复："${dup.id}"（缓存键必须唯一）`)
   }
+
+  if (options.registry) {
+    for (const account of accounts) {
+      if (!account.disabled) {
+        options.registry.validateAccount(account)
+      }
+    }
+  }
+
   return accounts
 }
 
@@ -86,40 +117,4 @@ function requireCredentialEnv(a: Record<string, unknown>, where: string): string
     throw new Error(`${where}: credentialEnv 必须是环境变量【名】（如 QINIU_TOKEN），不要写密钥本身`)
   }
   return v
-}
-
-function requireStaticWindows(v: unknown, where: string): QuotaWindow[] {
-  if (!Array.isArray(v) || v.length === 0) {
-    throw new Error(`${where}: staticWindows 必须是非空数组`)
-  }
-  return v.map((raw, i) => {
-    const w = raw as Record<string, unknown>
-    const at = `${where} staticWindows[${i}]`
-    const kind = requireString(w, 'kind', at)
-    if (!WINDOW_KINDS.includes(kind)) {
-      throw new Error(`${at}: kind 只能是 ${WINDOW_KINDS.join(' / ')}`)
-    }
-    const usedPercent = w['usedPercent']
-    if (
-      typeof usedPercent !== 'number' ||
-      !Number.isFinite(usedPercent) ||
-      usedPercent < 0 ||
-      usedPercent > 100
-    ) {
-      throw new Error(`${at}: usedPercent 必须是 0–100 的数字`)
-    }
-    const window: QuotaWindow = { kind: kind as QuotaWindow['kind'], usedPercent }
-    const resetsAt = w['resetsAt']
-    if (resetsAt !== undefined) {
-      // ISO 时间，或占位 token："+Nh"/"+Nd"（滚动）、"midnight"（下一个本地零点）
-      if (
-        typeof resetsAt !== 'string' ||
-        (Number.isNaN(Date.parse(resetsAt)) && !/^(midnight|\+\d+[hd])$/.test(resetsAt))
-      ) {
-        throw new Error(`${at}: resetsAt 必须是 ISO 时间或占位 token（"+5h"、"+7d"、"midnight"）`)
-      }
-      window.resetsAt = resetsAt
-    }
-    return window
-  })
 }

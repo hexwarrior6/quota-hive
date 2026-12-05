@@ -1,28 +1,23 @@
-// 商汤日日新 Token Plan collector（docs/archive/PLAN-t3.md §3 商汤行 / §2.5 claude 形状）。
-// 端点（控制台逆向，官方未文档化）：
-//   GET https://platform.sensenova.cn/lite/console/v1/tokenplan/pool-usage
-//   Authorization: Bearer <token>
-// 响应：{ plan, pools: [{ id, name, pool_type: "default"|"dedicated", model_ids[],
-//         window_5h: { limit, used, remaining, reset_at(Unix 秒字符串) },
-//         window_7d: { ... }, ... }] } —— 数字都是字符串
-// 窗口映射：window_5h → {kind:"session"}，window_7d → {kind:"weekly"}；
-//   usedPercent = used/limit*100（用户 2026-11-15 控制台确认周窗口真实存在，官方 FAQ 漏写）。
-// 凭据（credentialEnv 为基名，如 SENSENOVA；按序尝试，401/403 自动回退）：
-//   1) refresh_token 自动续期 —— 凭据文件 ~/.config/quotahive/sensenova-token.json
-//      （或 SENSENOVA_REFRESH_TOKEN 种子），每 3 小时纯 HTTP 换新，见 src/sensenova-auth.ts
-//   2) <base>_CONSOLE_TOKEN —— 控制台 OIDC JWT（TTL 3 小时，未配置续期时的静态兜底）
-//   3) <base>_API_KEY —— sk- 模型 Key（额度接口不接受，仅作兼容回退）
-// fixture 替身先行（fixtures/sensenova-pool-usage.json 为真实捕获响应）。
-import { readFileSync } from 'node:fs'
-import { getSenseNovaAccessToken, refreshSenseNovaToken } from '../sensenova-auth.js'
-import type { AccountConfig, QuotaSnapshot, QuotaWindow } from '../types.js'
+// 商汤日日新 Token Plan 插件（plugins/sensenova/index.ts）
+import {
+  clampPercent,
+  createProviderContext,
+  defineProvider,
+  parseNum,
+  str,
+  type AccountConfig,
+  type ProviderContext,
+  type QuotaSnapshot,
+  type QuotaWindow,
+} from '../../src/kit.js'
+import { getSenseNovaAccessToken, refreshSenseNovaToken } from './auth.js'
 
 const POOL_USAGE_URL = 'https://platform.sensenova.cn/lite/console/v1/tokenplan/pool-usage'
-
-const num = (v: unknown): number | undefined => {
-  if (typeof v === 'number' && Number.isFinite(v)) return v
-  if (typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v))) return Number(v)
-  return undefined
+const MANIFEST_META = {
+  id: 'sensenova',
+  name: '商汤',
+  monogram: '商',
+  platform: 'sensenova',
 }
 
 interface PoolWindow {
@@ -39,7 +34,6 @@ interface Pool {
   window_7d?: PoolWindow
 }
 
-/** poolFilter 匹配：pool_type / id / name 任一包含子串（不区分大小写）；无匹配 → 第一个池。 */
 function pickPool(pools: Pool[], poolFilter: string | undefined): Pool | undefined {
   if (!poolFilter) return pools[0]
   const f = poolFilter.toLowerCase()
@@ -52,23 +46,19 @@ function pickPool(pools: Pool[], poolFilter: string | undefined): Pool | undefin
 }
 
 function windowFrom(pw: PoolWindow | undefined, kind: QuotaWindow['kind']): QuotaWindow | null {
-  const used = num(pw?.used)
-  const limit = num(pw?.limit)
+  const used = parseNum(pw?.used)
+  const limit = parseNum(pw?.limit)
   if (used === undefined || limit === undefined || limit <= 0) return null
-  const resetEpoch = num(pw?.reset_at)
+  const resetEpoch = parseNum(pw?.reset_at)
   return {
     kind,
-    usedPercent: Math.min(100, Math.max(0, (used / limit) * 100)),
+    usedPercent: clampPercent((used / limit) * 100),
     ...(resetEpoch !== undefined && resetEpoch > 0
       ? { resetsAt: new Date(resetEpoch * 1000).toISOString() }
       : {}),
   }
 }
 
-/**
- * 解析 pool-usage 响应 → 选定池的快照（session=5h，weekly=7d）。
- * 池没有可用窗口（limit/used 缺失）→ 抛错（上层转 502）。
- */
 export function parseSenseNovaPools(
   resp: unknown,
   opts: { poolFilter?: string; checkedAt: string },
@@ -92,10 +82,7 @@ export function parseSenseNovaPools(
   }
 }
 
-async function fetchPoolUsage(
-  bearer: string,
-  fetchImpl: typeof fetch,
-): Promise<unknown> {
+async function fetchPoolUsage(bearer: string, fetchImpl: typeof fetch): Promise<unknown> {
   const res = await fetchImpl(POOL_USAGE_URL, {
     headers: { authorization: `Bearer ${bearer}` },
   })
@@ -110,36 +97,29 @@ async function fetchPoolUsage(
   return res.json()
 }
 
-export async function collectSenseNova(
-  account: AccountConfig,
-  fetchImpl: typeof fetch = fetch,
-): Promise<QuotaSnapshot> {
-  const checkedAt = new Date().toISOString()
+async function runCollect(account: AccountConfig, ctx: ProviderContext): Promise<QuotaSnapshot> {
   try {
     let resp: unknown
-    if (account.fixture) {
-      // fixture 替身：pool-usage 响应本身，或包一层 { poolUsage: <响应> }
-      const parsed = JSON.parse(readFileSync(account.fixture, 'utf8')) as Record<string, unknown>
-      resp = parsed['poolUsage'] ?? parsed
+    const fixtureData = ctx.readFixture<Record<string, unknown>>()
+    if (fixtureData) {
+      resp = fixtureData['poolUsage'] ?? fixtureData
     } else {
       const base = account.credentialEnv ?? 'SENSENOVA'
       type Candidate = {
         label: string
         value: string
-        /** 凭据被拒时强制续期，返回新 token；无自动续期能力则省略。 */
         renew?: () => Promise<string | null>
       }
       const candidates: Candidate[] = []
       const authErrors: string[] = []
 
-      // 优先：refresh_token 自动续期（两个商汤账号共用一份，single-flight 去重）
       try {
-        const auto = await getSenseNovaAccessToken(fetchImpl)
+        const auto = await getSenseNovaAccessToken(ctx.fetch)
         if (auto) {
           candidates.push({
             label: 'refresh_token 自动续期',
             value: auto,
-            renew: () => refreshSenseNovaToken(fetchImpl),
+            renew: () => refreshSenseNovaToken(ctx.fetch),
           })
         }
       } catch (err) {
@@ -162,16 +142,15 @@ export async function collectSenseNova(
       resp = await (async () => {
         for (const c of candidates) {
           try {
-            return await fetchPoolUsage(c.value, fetchImpl)
+            return await fetchPoolUsage(c.value, ctx.fetch)
           } catch (err) {
             if (!(err instanceof Error && err.name === 'SenseNovaAuth')) throw err
             const status = err.message.slice(5)
             authErrors.push(`${c.label} → HTTP ${status}`)
-            if (!c.renew) continue // 该凭据被拒，尝试下一个
-            // 自动续期凭据：强制刷新一次再重试，refresh_token 可能被服务端提前作废
+            if (!c.renew) continue
             try {
               const next = await c.renew()
-              if (next) return await fetchPoolUsage(next, fetchImpl)
+              if (next) return await fetchPoolUsage(next, ctx.fetch)
             } catch (renewErr) {
               authErrors.push(`续期重试 → ${renewErr instanceof Error ? renewErr.message : String(renewErr)}`)
             }
@@ -183,20 +162,26 @@ export async function collectSenseNova(
       })()
     }
 
+    const poolFilter = str(account.params?.['poolFilter'])
     return {
       id: account.id,
       label: account.label,
-      ...parseSenseNovaPools(resp, { poolFilter: account.poolFilter, checkedAt }),
+      platformName: MANIFEST_META.name,
+      monogram: MANIFEST_META.monogram,
+      ...parseSenseNovaPools(resp, { poolFilter, checkedAt: ctx.checkedAt }),
     }
   } catch (err) {
-    return {
-      id: account.id,
-      label: account.label,
-      platform: 'sensenova',
-      status: 'error',
-      message: err instanceof Error ? err.message : String(err),
-      checkedAt,
-      windows: [],
-    }
+    return ctx.errorSnapshot(err)
   }
 }
+
+export async function collectSenseNova(
+  account: AccountConfig,
+  fetchImpl: typeof fetch = fetch,
+): Promise<QuotaSnapshot> {
+  return runCollect(account, createProviderContext(account, MANIFEST_META, { fetchImpl }))
+}
+
+export default defineProvider({
+  collect: runCollect,
+})

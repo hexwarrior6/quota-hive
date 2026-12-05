@@ -52,6 +52,44 @@ describe('GET /api/quotas', () => {
     assert.equal(res.status, 200)
     assert.deepEqual(await res.json(), { ok: true })
   })
+
+  it('GET /api/providers 返回已注册插件列表', async () => {
+    const app = createApp({
+      accounts: [],
+      providers: [
+        {
+          id: 'deepseek',
+          name: 'DeepSeek',
+          monogram: 'DS',
+          platform: 'deepseek',
+          sourceDir: '/tmp/plugins/deepseek',
+        },
+      ],
+      resolveSnapshot: async () => fixture('snapshot-monthly.json'),
+    })
+    const res = await app.request('/api/providers')
+    assert.equal(res.status, 200)
+    const body = (await res.json()) as { providers: Array<{ id: string; name: string; monogram: string }> }
+    assert.equal(body.providers.length, 1)
+    assert.equal(body.providers[0]?.id, 'deepseek')
+    assert.equal(body.providers[0]?.monogram, 'DS')
+  })
+
+  it('POST /api/reload 触发服务端热重载并返回最新数量', async () => {
+    let reloaded = 0
+    const app = createApp({
+      accounts: [],
+      onReload: async () => {
+        reloaded += 1
+        return { accounts: 5, providers: 4 }
+      },
+      resolveSnapshot: async () => fixture('snapshot-monthly.json'),
+    })
+    const res = await app.request('/api/reload', { method: 'POST' })
+    assert.equal(res.status, 200)
+    assert.equal(reloaded, 1)
+    assert.deepEqual(await res.json(), { ok: true, accounts: 5, providers: 4 })
+  })
 })
 
 describe('API_TOKEN 鉴权', () => {
@@ -92,6 +130,18 @@ describe('API_TOKEN 鉴权', () => {
   it('/health 不需要 token', async () => {
     const res = await app().request('/health')
     assert.equal(res.status, 200)
+  })
+
+  it('/api/providers 与 /api/reload 同样受 API_TOKEN 保护', async () => {
+    const p1 = await app().request('/api/providers')
+    assert.equal(p1.status, 401)
+    const r1 = await app().request('/api/reload', { method: 'POST' })
+    assert.equal(r1.status, 401)
+
+    const p2 = await app().request('/api/providers', {
+      headers: { authorization: 'Bearer secret' },
+    })
+    assert.equal(p2.status, 200)
   })
 })
 

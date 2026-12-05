@@ -1,5 +1,5 @@
 // 只缓存应用外壳；/api/* 永远走网络，避免把额度数据缓存成过期值。
-const CACHE = 'quotahive-shell-v2'
+const CACHE = 'quotahive-shell-v3'
 const SHELL = [
   '/',
   '/index.html',

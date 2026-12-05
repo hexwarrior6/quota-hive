@@ -1,0 +1,25 @@
+{
+  "id": "qiniu",
+  "name": "七牛云",
+  "monogram": "七",
+  "platform": "qiniu",
+  "description": "七牛云 AI 推理每日免费 Token 额度（/v3/stat/usage）",
+  "entry": "index.ts",
+  "credential": {
+    "required": true,
+    "envHint": "QINIU_API_KEY（sk- 模型调用 Key）"
+  },
+  "params": {
+    "dailyTokenLimit": {
+      "type": "number",
+      "required": true,
+      "positive": true,
+      "description": "活动每日免费 Token 额度（赠送上限不走 API，需配置）"
+    },
+    "modelFilter": {
+      "type": "string",
+      "required": false,
+      "description": "只统计 id/名称含该子串的模型消耗，省略则统计全部模型"
+    }
+  }
+}

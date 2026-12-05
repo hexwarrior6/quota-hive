@@ -12,6 +12,8 @@ export const CACHE_TTL_MS = 5 * 60 * 1000
 export interface QuotaCache {
   /** refresh: true 时跳过 TTL 缓存，强制重新采集（仍与在途请求合并）。 */
   get(account: AccountConfig, options?: { refresh?: boolean }): Promise<QuotaSnapshot>
+  /** 清空全部缓存（用于服务端热重载插件或 config.yaml 后）。 */
+  clear(): void
 }
 
 export function createQuotaCache(
@@ -59,6 +61,9 @@ export function createQuotaCache(
       // 成功与失败快照都写入缓存（负缓存）：TTL 内不重试上游
       store.set(key, { snapshot, expiresAt: now() + ttlMs, storedAt: now() })
       return snapshot
+    },
+    clear(): void {
+      store.clear()
     },
   }
 }

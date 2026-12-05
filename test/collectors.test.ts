@@ -4,8 +4,8 @@ import { unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { collect } from '../src/collectors/index.js'
-import { collectCopilot, parseCopilotUser } from '../src/collectors/copilot.js'
-import { collectManual } from '../src/collectors/manual.js'
+import { collectCopilot, parseCopilotUser } from '../plugins/copilot/index.js'
+import { collectManual } from '../plugins/manual/index.js'
 import { loadAccounts } from '../src/config.js'
 import type { AccountConfig } from '../src/types.js'
 
@@ -72,7 +72,7 @@ describe('manual collector（静态占位）', () => {
       account({
         id: 'qiniu-main',
         label: '七牛云 · 主账号',
-        staticWindows: [{ kind: 'monthly', usedPercent: 30 }],
+        params: { staticWindows: [{ kind: 'monthly', usedPercent: 30 }] },
       }),
     )
     assert.equal(snap.status, 'ok')
@@ -86,7 +86,7 @@ describe('manual collector（静态占位）', () => {
 
   it('resetsAt 滚动占位 "+5h" → 解析为未来 ISO 时间', () => {
     const snap = collectManual(
-      account({ id: 'x', staticWindows: [{ kind: 'session', usedPercent: 10, resetsAt: '+5h' }] }),
+      account({ id: 'x', params: { staticWindows: [{ kind: 'session', usedPercent: 10, resetsAt: '+5h' }] } }),
     )
     const resetsAt = snap.windows[0]?.resetsAt
     assert.ok(resetsAt)
@@ -96,7 +96,7 @@ describe('manual collector（静态占位）', () => {
 
   it('resetsAt "midnight" → 下一个本地零点', () => {
     const snap = collectManual(
-      account({ id: 'x', staticWindows: [{ kind: 'period', usedPercent: 10, resetsAt: 'midnight' }] }),
+      account({ id: 'x', params: { staticWindows: [{ kind: 'period', usedPercent: 10, resetsAt: 'midnight' }] } }),
     )
     const resetsAt = snap.windows[0]?.resetsAt
     assert.ok(resetsAt)
@@ -155,8 +155,8 @@ describe('config.yaml 集成：全账号 collect 成功', () => {
   it('qiniu-main：真实模式接线（credentialEnv + dailyTokenLimit + modelFilter）', () => {
     const q = accounts.find((a) => a.id === 'qiniu-main')!
     assert.equal(q.credentialEnv, 'QINIU_API_KEY')
-    assert.equal(q.dailyTokenLimit, 100_000_000)
-    assert.equal(q.modelFilter, 'conatus')
+    assert.equal(q.params?.['dailyTokenLimit'], 100_000_000)
+    assert.equal(q.params?.['modelFilter'], 'conatus')
     assert.equal(q.fixture, undefined) // 已切真实模式，不再带 fixture
   })
 
@@ -165,7 +165,7 @@ describe('config.yaml 集成：全账号 collect 成功', () => {
       const a = accounts.find((x) => x.id === id)!
       assert.equal(a.collector, 'sensenova')
       assert.equal(a.credentialEnv, 'SENSENOVA')
-      assert.equal(a.poolFilter, pool)
+      assert.equal(a.params?.['poolFilter'], pool)
       assert.equal(a.fixture, undefined) // 已切真实模式
     }
   })

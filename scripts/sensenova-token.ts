@@ -6,7 +6,7 @@
 // 校验失败不会覆盖已有凭据文件。
 import { chmodSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
-import { refreshSenseNovaToken, senseNovaTokenFilePath } from '../src/sensenova-auth.js'
+import { refreshSenseNovaToken, senseNovaTokenFilePath } from '../plugins/sensenova/auth.js'
 
 const token = (process.argv[2] ?? '').trim()
 if (!token) {

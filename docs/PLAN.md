@@ -32,18 +32,19 @@ T3 Code 不再是目标客户端。它曾经是第一个出口，现在已移除
 ## 2. 架构
 
 ```
-config.yaml ──→ collectors ──→ QuotaSnapshot ──→ /api/quotas ──→ PWA / CLI
-                    ↑
-              cache（TTL + single-flight）
+config.yaml ──→ plugins/<id>/ ──→ QuotaSnapshot ──→ /api/quotas ──→ PWA / CLI
+                     ↑                ↑
+               src/kit.ts +      cache（TTL + single-flight）
+               src/plugins.ts    + /api/providers + /api/reload
 
-public/ ──→ 同源静态托管（PWA）
+public/ ──→ 同源静态托管（PWA，零硬编码提供商，消费 platformName / monogram）
 ```
 
-- `collectors/`：每平台一个 adapter，产出统一快照。解析逻辑与客户端无关。
-- `sensenova-auth.ts`：商汤 refresh_token 自动续期（3h 轮换、原子落盘、single-flight）。
-- `cache.ts`：5 分钟 TTL + single-flight + 负缓存；`?refresh=1` 强制刷新。
-- `server.ts`：只做 HTTP 暴露，不做平台特定编码；同时托管 `public/`。
-- `public/`：零构建 PWA（原生 HTML/CSS/JS），直接消费 `QuotaSnapshot[]`。
+- `plugins/<id>/`：每平台一个自包含插件目录（`plugin.json` + `index.ts`），支持 `PLUGINS_DIR` 外置扩展目录；服务端自动扫描注册并感知变更热重载。
+- `src/kit.ts` / `src/plugins.ts`：插件契约（`defineProvider`、`ProviderContext`、`params` schema 校验）与动态注册中心。
+- `cache.ts`：5 分钟 TTL + single-flight + 负缓存；`?refresh=1` 强制刷新；热重载时自动清空缓存。
+- `server.ts`：暴露 `/api/quotas`、`/api/providers`、`/api/reload`、`/health` 与 `public/` 静态托管。
+- `public/`：零构建 PWA（原生 HTML/CSS/JS），直接消费 `QuotaSnapshot[]`（含插件注入的 `platformName` 与 `monogram`）。
 
 浏览器型 collector 的原则：**按需启动、用完关闭**，登录态用 `storageState` 存磁盘，不常驻 Chromium。
 
@@ -81,6 +82,8 @@ type QuotaSnapshot = {
 | GET | `/` | PWA 页面（`public/` 静态托管） |
 | GET | `/api/quotas` | `{ quotas: QuotaSnapshot[], generatedAt: string }`，只含启用账号 |
 | GET | `/api/quotas?refresh=1` | 跳过 TTL 缓存重新采集 |
+| GET | `/api/providers` | `{ providers: ProviderMeta[] }`，列出所有已注册插件与参数契约 |
+| POST | `/api/reload` | 主动重新扫描 `plugins/` 与 `config.yaml` 并清空缓存 |
 | GET | `/health` | `{ ok: true }`，始终免鉴权 |
 
 鉴权：设置 `API_TOKEN` 后 `/api/*` 需要 `Authorization: Bearer <token>`（常量时间比较）。
@@ -108,7 +111,7 @@ PWA 与 API 同源时无需额外配置；单独托管 PWA 时在设置里填引
 
 1. ✅ 清理 T3 协议层，服务改为 `/api/quotas`
 2. ✅ `API_TOKEN` 鉴权 + PWA 前端（零构建，同源托管）
-3. 插件目录 + `kit.ts` 契约：外置 collector 自动注册
+3. ✅ 插件目录 + `kit.ts` 契约：外置 collector 自动注册、热重载、前端零硬编码 + `.agents/skills/quotahive-add-provider`
 4. 浏览器型 collector：按需启动 + `storageState`
 5. 凭据生命周期与健康状态
 6. CLI / 部署（Docker 在 Linux，Mac 直接 launchd）
@@ -125,10 +128,10 @@ PWA 与 API 同源时无需额外配置；单独托管 PWA 时在设置里填引
 - 客户端选型：PWA（免签名、可托管、iOS 浏览器直接可用），不做 Flutter 双端
 - `/api/*` 用 `API_TOKEN` Bearer 鉴权；`/health` 与静态资源放行
 - 商汤 refresh_token 自动续期已落地并实测：强制过期 → 换新 → 轮换落盘 → 两池采集正常
+- 插件 manifest（`plugin.json`）与 `params` schema 校验已落地，4 个现有提供商已迁至 `plugins/`
 
 **待定**
 
-- 插件 manifest 字段与 params 校验
 - 部署位置（Mac 常驻 vs Linux 服务器）
 - 是否加 PWA 推送 / 低额度提醒
 

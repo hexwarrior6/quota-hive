@@ -1,24 +1,22 @@
-// 上游适配层（docs/PLAN.md §2）：每平台一个 adapter，统一产出 QuotaSnapshot。
-// 已接入：copilot（真实 HTTP，fixture 兜底）/ qiniu（真实 HTTP，fixture 兜底）/
-//         sensenova（真实 HTTP，fixture 兜底）/ manual（静态占位）。
-// 按 account.collector 分发；新平台 = 在这里注册一个 adapter。
+// 采集分发入口：不再硬编码提供商，完全委托给插件注册中心（src/plugins.ts）。
+// 新提供商只需按 plugins/<id>/ 规范放入目录即可自动发现与注册。
+import { createPluginRegistry, type PluginRegistry } from '../plugins.js'
 import type { AccountConfig, QuotaSnapshot } from '../types.js'
-import { collectCopilot } from './copilot.js'
-import { collectManual } from './manual.js'
-import { collectQiniu } from './qiniu.js'
-import { collectSenseNova } from './sensenova.js'
 
-const REGISTRY: Record<string, (account: AccountConfig) => Promise<QuotaSnapshot> | QuotaSnapshot> = {
-  copilot: collectCopilot,
-  manual: collectManual,
-  qiniu: collectQiniu,
-  sensenova: collectSenseNova,
+let defaultRegistryPromise: Promise<PluginRegistry> | null = null
+
+export function getDefaultPluginRegistry(): Promise<PluginRegistry> {
+  if (!defaultRegistryPromise) {
+    defaultRegistryPromise = createPluginRegistry()
+  }
+  return defaultRegistryPromise
+}
+
+export function resetDefaultPluginRegistry(): void {
+  defaultRegistryPromise = null
 }
 
 export async function collect(account: AccountConfig): Promise<QuotaSnapshot> {
-  const collector = REGISTRY[account.collector]
-  if (!collector) {
-    throw new Error(`未知 collector "${account.collector}"（可用：${Object.keys(REGISTRY).join(' / ')}）`)
-  }
-  return collector(account)
+  const registry = await getDefaultPluginRegistry()
+  return registry.collect(account)
 }

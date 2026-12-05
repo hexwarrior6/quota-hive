@@ -1,0 +1,19 @@
+{
+  "id": "sensenova",
+  "name": "商汤",
+  "monogram": "商",
+  "platform": "sensenova",
+  "description": "商汤日日新 Token Plan 积分池额度（5h + 7d 窗口，支持 refresh_token 自动续期）",
+  "entry": "index.ts",
+  "credential": {
+    "required": false,
+    "envHint": "SENSENOVA（refresh_token 凭据文件 ~/.config/quotahive/sensenova-token.json，或 SENSENOVA_CONSOLE_TOKEN）"
+  },
+  "params": {
+    "poolFilter": {
+      "type": "string",
+      "required": false,
+      "description": "积分池筛选子串（匹配 pool_type/id/name，如 default / dedicated；省略则取第一个池）"
+    }
+  }
+}

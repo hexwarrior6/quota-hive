@@ -4,9 +4,9 @@ import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 import { collect } from '../src/collectors/index.js'
-import { collectSenseNova, parseSenseNovaPools } from '../src/collectors/sensenova.js'
+import { collectSenseNova, parseSenseNovaPools } from '../plugins/sensenova/index.js'
 import { loadAccounts } from '../src/config.js'
-import { resetSenseNovaAuthCache } from '../src/sensenova-auth.js'
+import { resetSenseNovaAuthCache } from '../plugins/sensenova/auth.js'
 import type { AccountConfig } from '../src/types.js'
 
 const CHECKED_AT = '2026-11-15T08:00:00.000Z'
@@ -89,7 +89,7 @@ describe('parseSenseNovaPools（池选择 + 窗口映射）', () => {
 describe('collectSenseNova', () => {
   it('fixture 替身（真实捕获响应）：两账号分别取到两个池', async () => {
     const main = await collect(
-      account({ fixture: fixtureAbs, poolFilter: 'default', credentialEnv: 'SENSENOVA' }),
+      account({ fixture: fixtureAbs, params: { poolFilter: 'default' }, credentialEnv: 'SENSENOVA' }),
     )
     assert.equal(main.status, 'ok')
     assert.deepEqual(
@@ -97,7 +97,7 @@ describe('collectSenseNova', () => {
       [0, 0.476],
     )
     const lite = await collect(
-      account({ fixture: fixtureAbs, poolFilter: 'dedicated', credentialEnv: 'SENSENOVA' }),
+      account({ fixture: fixtureAbs, params: { poolFilter: 'dedicated' }, credentialEnv: 'SENSENOVA' }),
     )
     // 真实捕获数据（2026-11-15）：Lite 池 5h 已用 0，7d 已用 378.1492/1200000 ≈ 0.0315%
     assert.equal(lite.windows[0]?.usedPercent, 0)
@@ -194,9 +194,9 @@ describe('config.yaml 集成：商汤双池账号', () => {
     const main = accounts.find((a) => a.id === 'sensenova-main')!
     const lite = accounts.find((a) => a.id === 'sensenova-lite')!
     assert.equal(main.collector, 'sensenova')
-    assert.equal(main.poolFilter, 'default')
+    assert.equal(main.params?.['poolFilter'], 'default')
     assert.equal(lite.collector, 'sensenova')
-    assert.equal(lite.poolFilter, 'dedicated')
+    assert.equal(lite.params?.['poolFilter'], 'dedicated')
     assert.equal(main.fixture, undefined) // 已切真实模式
     assert.equal(lite.fixture, undefined)
   })

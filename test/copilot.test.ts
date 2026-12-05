@@ -2,7 +2,7 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
-import { collectCopilot, parseCopilotUser } from '../src/collectors/copilot.js'
+import { collectCopilot, parseCopilotUser } from '../plugins/copilot/index.js'
 import { loadAccounts } from '../src/config.js'
 import type { AccountConfig } from '../src/types.js'
 
@@ -71,7 +71,7 @@ describe('collectCopilot', () => {
         return new Response(JSON.stringify(copilotPayload({ entitlement: 300, remaining: 210, percent_remaining: 70, unlimited: false })), { status: 200 })
       }) as unknown as typeof fetch
 
-      const snap = await collectCopilot(account({ credentialEnv: 'COPILOT_TOKEN', dailyTokenLimit: undefined }), fakeFetch)
+      const snap = await collectCopilot(account({ credentialEnv: 'COPILOT_TOKEN' }), fakeFetch)
       assert.equal(snap.status, 'ok')
       assert.equal(snap.windows[0]?.kind, 'monthly')
       assert.equal(snap.windows[0]?.usedPercent, 30) // 100 − 70

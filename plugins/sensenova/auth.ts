@@ -4,29 +4,17 @@
 // 但 /oauth2/token 的授权码响应其实带 refresh_token（scope 含 offline_access），
 // 只是控制台前端丢弃了。一次性从浏览器登录流程里截获 refresh_token 后，
 // 就能纯 HTTP 每 3 小时换新，无需再开浏览器。
-//
-// 关键行为：
-//   - refresh grant 会轮换 refresh_token，旧 token 随即失效；
-//     所以每次续期后必须原子写回凭据文件，否则下次启动就废了。
-//   - 两个商汤账号共用同一份凭据，并发采集时用 single-flight 保证只刷新一次。
-//
-// 环境变量：
-//   SENSENOVA_TOKEN_FILE       凭据文件路径（默认 ~/.config/quotahive/sensenova-token.json）
-//   SENSENOVA_REFRESH_TOKEN    一次性种子；文件不存在时使用，续期后写回文件
-//   SENSENOVA_TOKEN_ENDPOINT   默认 https://platform.sensenova.cn/oauth2/token
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, resolve } from 'node:path'
 
 const DEFAULT_ENDPOINT = 'https://platform.sensenova.cn/oauth2/token'
 const CLIENT_ID = 'nova'
-/** 提前 5 分钟续期，避免卡在边界上。 */
 const EXPIRY_SKEW_MS = 5 * 60 * 1000
 
 export interface SenseNovaTokenFile {
   refresh_token: string
   access_token?: string
-  /** access_token 过期时间（epoch 毫秒）。 */
   expires_at?: number
   obtained_at?: number
   scope?: string
@@ -115,7 +103,6 @@ async function doRefresh(fetchImpl: typeof fetch): Promise<string | null> {
   const expiresIn = Number(body?.['expires_in'])
   const rotated = typeof body?.['refresh_token'] === 'string' ? body['refresh_token'] : ''
   const next: SenseNovaTokenFile = {
-    // 轮换后旧 token 失效，必须用新的；个别端点不回传则沿用原值。
     refresh_token: rotated.length > 0 ? rotated : current.refresh_token,
     access_token: accessToken,
     expires_at: Date.now() + (Number.isFinite(expiresIn) && expiresIn > 0 ? expiresIn : 10_800) * 1000,
@@ -126,7 +113,6 @@ async function doRefresh(fetchImpl: typeof fetch): Promise<string | null> {
   try {
     writeTokenFile(senseNovaTokenFilePath(), next)
   } catch (err) {
-    // 轮换已生效但落盘失败：当前进程还能用，重启后会拿旧 token 续期失败。
     console.warn(
       `[sensenova-auth] refresh_token 已轮换但写入 ${senseNovaTokenFilePath()} 失败：` +
         `${err instanceof Error ? err.message : String(err)}；重启后需重新注入`,

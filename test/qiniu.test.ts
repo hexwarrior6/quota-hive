@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 import { collect } from '../src/collectors/index.js'
-import { collectQiniu, parseQiniuTokenUsage } from '../src/collectors/qiniu.js'
+import { collectQiniu, parseQiniuTokenUsage } from '../plugins/qiniu/index.js'
 import { loadAccounts } from '../src/config.js'
 import type { AccountConfig } from '../src/types.js'
 
@@ -85,8 +85,7 @@ describe('collectQiniu', () => {
     const snap = await collect(
       account({
         fixture: fixtureAbs,
-        dailyTokenLimit: 100_000_000,
-        modelFilter: 'conatus',
+        params: { dailyTokenLimit: 100_000_000, modelFilter: 'conatus' },
         credentialEnv: 'QINIU_API_KEY',
       }),
     )
@@ -103,7 +102,7 @@ describe('collectQiniu', () => {
     for (const [k] of saved) delete process.env[k]
     try {
       const snap = await collectQiniu(
-        account({ credentialEnv: 'QINIU_API_KEY', dailyTokenLimit: 100_000_000 }),
+        account({ credentialEnv: 'QINIU_API_KEY', params: { dailyTokenLimit: 100_000_000 } }),
       )
       assert.equal(snap.status, 'error')
       assert.match(snap.message ?? '', /QINIU_API_KEY/)
@@ -140,7 +139,10 @@ describe('collectQiniu', () => {
       }) as unknown as typeof fetch
 
       const snap = await collectQiniu(
-        account({ credentialEnv: 'QINIU_API_KEY', dailyTokenLimit: 100_000_000, modelFilter: 'conatus' }),
+        account({
+          credentialEnv: 'QINIU_API_KEY',
+          params: { dailyTokenLimit: 100_000_000, modelFilter: 'conatus' },
+        }),
         fakeFetch,
       )
       assert.equal(snap.status, 'ok')
@@ -169,8 +171,8 @@ describe('config.yaml 集成：qiniu 账号', () => {
   it('qiniu-main 的 collector 已指向 qiniu，且配置了每日 Token 总额', () => {
     const q = accounts.find((a) => a.id === 'qiniu-main')!
     assert.equal(q.collector, 'qiniu')
-    assert.equal(q.dailyTokenLimit, 100_000_000)
-    assert.equal(q.modelFilter, 'conatus')
+    assert.equal(q.params?.['dailyTokenLimit'], 100_000_000)
+    assert.equal(q.params?.['modelFilter'], 'conatus')
   })
   it('全链路（合成 fixture 账号）：collect → period 窗口', async () => {
     const fixtureAbs = path.join(
@@ -180,8 +182,7 @@ describe('config.yaml 集成：qiniu 账号', () => {
     const snap = await collect(
       account({
         fixture: fixtureAbs,
-        dailyTokenLimit: 100_000_000,
-        modelFilter: 'conatus',
+        params: { dailyTokenLimit: 100_000_000, modelFilter: 'conatus' },
         credentialEnv: 'QINIU_API_KEY',
       }),
     )

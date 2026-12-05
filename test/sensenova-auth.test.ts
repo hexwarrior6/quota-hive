@@ -8,7 +8,7 @@ import {
   refreshSenseNovaToken,
   resetSenseNovaAuthCache,
   senseNovaTokenFilePath,
-} from '../src/sensenova-auth.js'
+} from '../plugins/sensenova/auth.js'
 
 const ENV_KEYS = ['SENSENOVA_TOKEN_FILE', 'SENSENOVA_REFRESH_TOKEN', 'SENSENOVA_TOKEN_ENDPOINT'] as const
 

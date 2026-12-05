@@ -1,0 +1,18 @@
+{
+  "id": "manual",
+  "name": "手动占位",
+  "monogram": "M",
+  "platform": "manual",
+  "description": "静态配置 / 占位额度（从 config.yaml params.staticWindows 读取）",
+  "entry": "index.ts",
+  "credential": {
+    "required": false
+  },
+  "params": {
+    "staticWindows": {
+      "type": "windows",
+      "required": true,
+      "description": "静态额度窗口列表，支持 resetsAt 为 ISO 时间或 +5h/+7d/midnight"
+    }
+  }
+}

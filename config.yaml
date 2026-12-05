@@ -1,45 +1,40 @@
 # 账号配置：QuotaHive 会把这些账号的额度统一通过 GET /api/quotas 暴露。
 # credentialEnv 只写【环境变量名】，真实密钥放 .env / shell 环境变量，不进仓库。
-# collector 可用值：copilot / qiniu / sensenova / manual（静态占位）。
+# collector 对应 plugins/<id>/（或 PLUGINS_DIR 外部目录）中的插件 id；
+# 插件专有配置放在 params 下（旧写法顶层字段也会自动并入 params）。
+# 运行期直接修改本文件或新增 plugins/<id>/，服务端下次请求自动热重载（也可 POST /api/reload）。
 accounts:
-  # GitHub Copilot：数据源为 copilot_internal/user。真实模式已启用（2026-11-15）：
-  # Authorization: token <COPILOT_TOKEN>（gho_ OAuth token，PAT 会 403）。
-  # 若临时需要离线调试，把 fixture 行（fixtures/copilot-user.json）加回来即可。
+  # GitHub Copilot：数据源为 copilot_internal/user。
   - id: copilot-main
     label: GitHub Copilot · Pro
     collector: copilot
     credentialEnv: COPILOT_TOKEN  # gho_ OAuth token，.env 里由用户自己填
     disabled: false
 
-  # 七牛云：Conatus Free 限时免费模型，每日免费 Token 额度 1 亿、零点重置（用户确认）。
-  # 赠送上限不走 API → 配置 dailyTokenLimit；当日已用走官方 /v3/stat/usage（Bearer sk- Key）。
-  # 真实模式已启用（2026-11-15）。注意：官方提示当天消耗数据可能延迟，剩余量或滞后数小时；
-  # 倒计时不受影响。若临时需要离线调试，把 fixture 行加回来即可。
+  # 七牛云：Conatus Free 限时免费模型，每日免费 Token 额度 1 亿、零点重置。
   - id: qiniu-main
     label: 七牛云 · 主账号
     collector: qiniu
-    credentialEnv: QINIU_API_KEY  # 模型调用 Key（sk- 开头，Claude Code 同一把）
-    dailyTokenLimit: 100000000    # 活动每日免费额度：1 亿 token/天（充值可升档至 10 亿）
-    modelFilter: conatus          # 只统计 conatus-free 的消耗
+    credentialEnv: QINIU_API_KEY  # 模型调用 Key（sk- 开头）
+    params:
+      dailyTokenLimit: 100000000  # 活动每日免费额度：1 亿 token/天
+      modelFilter: conatus        # 只统计 conatus-free 的消耗
     disabled: false
 
-  # 商汤日日新 Token Plan（免费档）：官方无公开额度 API，控制台接口
-  # /lite/console/v1/tokenplan/pool-usage。两个积分池各带 5h+7d 窗口（周窗口控制台确认存在）。
-  # 真实模式已启用（2026-11-15）。凭据（credentialEnv 基名 → 按序尝试）：
-  #   refresh_token 自动续期 —— ~/.config/quotahive/sensenova-token.json（0600），
-  #     每 3 小时纯 HTTP 换新并轮换；两个池共用一份。注入：npm run sensenova:token -- <refresh_token>
-  #   SENSENOVA_CONSOLE_TOKEN —— 可选静态兜底 JWT（3h TTL）
-  #   SENSENOVA_API_KEY —— sk- 模型 Key；额度接口不接受（401），QuotaHive 不需要
+  # 商汤日日新 Token Plan：两个积分池各带 5h+7d 窗口。
+  # 注入 refresh_token：npm run sensenova:token -- <refresh_token>
   - id: sensenova-main
     label: 通用池 · 商汤
     collector: sensenova
     credentialEnv: SENSENOVA
-    poolFilter: default           # 通用积分池（11 个模型）
+    params:
+      poolFilter: default         # 通用积分池（11 个模型）
     disabled: false
 
   - id: sensenova-lite
     label: Lite池 · 商汤
     collector: sensenova
     credentialEnv: SENSENOVA
-    poolFilter: dedicated         # Flash-Lite 专用积分池
+    params:
+      poolFilter: dedicated       # Flash-Lite 专用积分池
     disabled: false

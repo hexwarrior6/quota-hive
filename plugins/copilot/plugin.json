@@ -1,0 +1,12 @@
+{
+  "id": "copilot",
+  "name": "GitHub Copilot",
+  "monogram": "GH",
+  "platform": "github-copilot",
+  "description": "GitHub Copilot 月度高级交互额度（/copilot_internal/user）",
+  "entry": "index.ts",
+  "credential": {
+    "required": true,
+    "envHint": "COPILOT_TOKEN（gho_ OAuth token，由 gh auth login 产生；普通 PAT 会 403）"
+  }
+}

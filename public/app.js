@@ -13,20 +13,6 @@ const KIND_LABEL = {
   period: '周期',
 }
 
-const PLATFORM_LABEL = {
-  'github-copilot': 'GitHub Copilot',
-  qiniu: '七牛云',
-  sensenova: '商汤',
-  manual: '手动',
-}
-
-const MONOGRAM = {
-  'github-copilot': 'GH',
-  qiniu: '七',
-  sensenova: '商',
-  manual: 'M',
-}
-
 const ICON = {
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   alert:
@@ -183,19 +169,21 @@ function renderWindow(w) {
 
 function renderCard(q, index) {
   const isError = q.status === 'error'
-  const platform = String(q.platform || 'manual').toLowerCase()
+  const platform = String(q.platform || 'unknown').toLowerCase()
+  const platformLabel = q.platformName || q.platform || 'unknown'
+  const monogram = q.monogram || platformLabel.slice(0, 1).toUpperCase()
 
   const head = el('div', { class: 'card-head' }, [
     el('span', {
       class: 'platform',
       dataset: { platform },
-      text: MONOGRAM[platform] || platform.slice(0, 1).toUpperCase(),
+      text: monogram,
     }),
     el('div', { class: 'card-heading' }, [
       el('h3', { class: 'card-title', text: q.label || q.id, title: q.label || q.id }),
       el('span', {
         class: 'card-sub',
-        text: PLATFORM_LABEL[platform] || q.platform || 'unknown',
+        text: platformLabel,
       }),
     ]),
     el('span', { class: `status ${isError ? 'is-bad' : 'is-ok'}` }, [
