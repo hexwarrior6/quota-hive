@@ -41,9 +41,17 @@ accounts:
 
   # Token Harbor：Agent Pass 每周额度 + Free model allowance + 钱包余额
   - id: tokenharbor-main
-    label: Token Harbor · Agent Pass
+    label: Token Harbor · 主账号
     collector: tokenharbor
     credentialEnv: TOKENHARBOR_COOKIE
+    params:
+      includeFreeAllowance: true
+    disabled: false
+
+  - id: tokenharbor-alt
+    label: Token Harbor · 副账号
+    collector: tokenharbor
+    credentialEnv: TOKENHARBOR_COOKIE_2
     params:
       includeFreeAllowance: true
     disabled: false

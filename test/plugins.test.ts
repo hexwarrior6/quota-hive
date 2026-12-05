@@ -20,7 +20,7 @@ describe('插件系统（plugins/ 自动发现、校验与热重载）', () => {
     assert.deepEqual(ids, ['copilot', 'manual', 'qiniu', 'sensenova', 'tokenharbor'])
 
     const accounts = loadAccounts(undefined, { registry })
-    assert.equal(accounts.length, 5)
+    assert.equal(accounts.length, 6)
   })
 
   it('放入新插件目录并 reload() 后立即可采集，且自动注入 platformName 与 monogram', async () => {
