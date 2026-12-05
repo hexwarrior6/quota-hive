@@ -1,0 +1,57 @@
+/* QuotaHive design tokens — 基于 Hex6 VI (tokens/brand.json)
+   色彩只取：探索黑 / 暖纸白 / 探索橙 / 山岩灰；功能性错误色为必要的少量派生。
+   规则：不用粒子、模糊、扩散阴影；橙色只用于焦点。 */
+
+@font-face {
+  font-family: 'Smiley Sans';
+  src: url('/fonts/SmileySans-Oblique.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  /* ---- Hex6 VI colors ---- */
+  --ink: #080b0c;
+  --ink-2: #0d1214;
+  --ink-3: #121a1d;
+  --paper: #f7f5ef;
+  --paper-dim: rgba(247, 245, 239, 0.74);
+  --paper-faint: rgba(247, 245, 239, 0.52);
+  --slate: #3a4652;
+  --orange: #ff6a2b;
+  --orange-dim: rgba(255, 106, 43, 0.12);
+  --danger: #f05545;
+  --danger-dim: rgba(240, 85, 69, 0.12);
+
+  /* ---- derived surfaces / lines (ink + paper, no new hues) ---- */
+  --line: rgba(247, 245, 239, 0.1);
+  --line-strong: rgba(247, 245, 239, 0.2);
+  --scrim: rgba(8, 11, 12, 0.86);
+
+  /* ---- type ---- */
+  --font-display: 'Smiley Sans', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  --font-ui: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+
+  /* ---- spacing ---- */
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 20px;
+  --s6: 24px;
+  --s7: 32px;
+  --s8: 40px;
+  --s9: 56px;
+
+  /* ---- shape / motion (VI: quartOut enter, cubicIn exit, 95ms stagger) ---- */
+  --cut: 14px;
+  --ease-out: cubic-bezier(0.25, 1, 0.5, 1);
+  --ease-in: cubic-bezier(0.5, 0, 0.75, 0);
+  --stagger: 95ms;
+
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}

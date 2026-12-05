@@ -3,7 +3,8 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#0d0f12" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#080B0C" />
     <meta name="description" content="QuotaHive —— 多平台 AI 额度聚合" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -12,92 +13,153 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+    <link rel="stylesheet" href="/tokens.css" />
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
-    <div id="app">
-      <header class="topbar">
-        <div class="brand">
-          <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
-            <path
-              d="M16 2.5 27.7 9.25v13.5L16 29.5 4.3 22.75V9.25Z"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.6"
-            />
-            <path d="M16 9.5 22 13v6l-6 3.5-6-3.5v-6Z" fill="currentColor" opacity=".9" />
-          </svg>
-          <span class="brand-name">QuotaHive</span>
+    <div class="app">
+      <header class="masthead">
+        <div class="masthead-top">
+          <a class="brand" href="/" aria-label="QuotaHive 首页">
+            <span class="brand-mark" aria-hidden="true">
+              <svg viewBox="0 0 32 32">
+                <path
+                  d="M16 2.5 27.7 9.25v13.5L16 29.5 4.3 22.75V9.25Z"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linejoin="round"
+                />
+                <path d="M16 9.5 22 13v6l-6 3.5-6-3.5v-6Z" fill="currentColor" opacity=".92" />
+              </svg>
+            </span>
+            <span class="brand-text">
+              <span class="brand-name">QuotaHive</span>
+              <span class="brand-kicker">Quota Ledger · 额度台账</span>
+            </span>
+          </a>
+
+          <div class="masthead-actions">
+            <button id="refreshBtn" class="icon-btn" type="button" aria-label="刷新额度" title="刷新">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M20 11a8 8 0 1 0-.6 4M20 5v6h-6"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+            </button>
+            <button id="settingsBtn" class="icon-btn" type="button" aria-label="设置" title="设置">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8" />
+                <path
+                  d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                />
+              </svg>
+            </button>
+          </div>
         </div>
-        <div class="topbar-actions">
-          <button id="refreshBtn" class="icon-btn" title="刷新" aria-label="刷新">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path
-                d="M20 11a8 8 0 1 0-.6 4M20 5v6h-6"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              />
-            </svg>
-          </button>
-          <button id="settingsBtn" class="icon-btn" title="设置" aria-label="设置">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path
-                d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.8"
-              />
-              <path
-                d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.5"
-              />
-            </svg>
-          </button>
-        </div>
+        <div class="masthead-rule" aria-hidden="true"><span></span></div>
       </header>
 
-      <main id="main" class="main">
-        <div class="state-screen" id="loadingState">
-          <div class="spinner"></div>
-          <p>正在读取额度…</p>
+      <main class="main">
+        <section class="overview" id="overview" hidden aria-label="概览">
+          <div class="overview-main">
+            <span class="eyebrow">Overview / 总览</span>
+            <div class="overview-count">
+              <span class="display" id="statTotal">00</span>
+              <span class="overview-unit">个账号</span>
+            </div>
+            <div class="overview-line">
+              <span class="stat-inline"><i class="dot is-ok"></i><b id="statOk">0</b> 正常</span>
+              <span class="stat-inline"><i class="dot is-bad"></i><b id="statBad">0</b> 异常</span>
+            </div>
+          </div>
+          <div class="overview-side">
+            <span class="eyebrow">Last Sync</span>
+            <span class="overview-updated" id="overviewUpdated">—</span>
+          </div>
+        </section>
+
+        <div class="section-head" id="sectionHead" hidden>
+          <h2 class="section-title">账号<span class="title-tick" aria-hidden="true"></span></h2>
+          <div class="tabs" id="filters" role="group" aria-label="筛选账号">
+            <button class="tab is-active" type="button" data-filter="all">
+              <span>全部</span><span class="tab-count">0</span>
+            </button>
+            <button class="tab" type="button" data-filter="ok">
+              <span>正常</span><span class="tab-count">0</span>
+            </button>
+            <button class="tab" type="button" data-filter="error">
+              <span>异常</span><span class="tab-count">0</span>
+            </button>
+          </div>
         </div>
+
+        <div id="content" class="content"></div>
       </main>
 
       <footer class="foot" id="foot"></footer>
     </div>
 
     <dialog id="settingsDialog" class="sheet">
-      <form method="dialog" class="sheet-body" id="settingsForm">
-        <h2>设置</h2>
+      <form method="dialog" class="sheet-form" id="settingsForm">
+        <div class="sheet-grab" aria-hidden="true"></div>
+        <h2 class="sheet-title">设置</h2>
+
         <label class="field">
-          <span>API 地址</span>
+          <span class="field-label">API 地址</span>
           <input
             id="apiBaseInput"
+            class="input"
             type="url"
             inputmode="url"
             autocomplete="off"
-            placeholder="留空则用当前站点"
+            placeholder="留空则使用当前站点"
           />
-          <small>同源托管时留空；单独托管 PWA 时填引擎地址，如 http://192.168.1.10:7860</small>
+          <small class="field-hint">同源托管时留空；单独托管前端时填引擎地址。</small>
         </label>
+
         <label class="field">
-          <span>访问令牌</span>
-          <input
-            id="tokenInput"
-            type="password"
-            autocomplete="off"
-            placeholder="服务端 API_TOKEN（未设置则留空）"
-          />
-          <small>保存在本机浏览器，仅用于请求 /api/*</small>
+          <span class="field-label">访问令牌</span>
+          <span class="input-wrap">
+            <input
+              id="tokenInput"
+              class="input"
+              type="password"
+              autocomplete="off"
+              placeholder="服务端 API_TOKEN（未设置则留空）"
+            />
+            <button id="toggleToken" class="input-action" type="button" aria-label="显示令牌">
+              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                <path
+                  d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linejoin="round"
+                />
+                <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8" />
+              </svg>
+            </button>
+          </span>
+          <small class="field-hint">保存在本机浏览器，仅用于请求 /api/*。</small>
         </label>
+
+        <div class="test-row">
+          <button id="testBtn" class="btn ghost small" type="button">测试连接</button>
+          <span id="testResult" class="test-result" role="status"></span>
+        </div>
+
         <div class="sheet-actions">
-          <button type="button" id="cancelSettings" class="btn ghost">取消</button>
-          <button type="submit" class="btn primary">保存</button>
+          <button id="cancelSettings" class="btn ghost" type="button">取消</button>
+          <button class="btn primary" type="submit">保存</button>
         </div>
       </form>
     </dialog>

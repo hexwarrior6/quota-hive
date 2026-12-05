@@ -110,6 +110,19 @@ describe('静态资源', () => {
     assert.equal(body.name, 'QuotaHive')
   })
 
+  it('设计系统资源可访问（tokens.css + 得意黑字体）', async () => {
+    const app = makeApp(fixture('snapshot-monthly.json'))
+
+    const css = await app.request('/tokens.css')
+    assert.equal(css.status, 200)
+    assert.match(css.headers.get('content-type') ?? '', /text\/css/)
+    assert.match(await css.text(), /--orange:\s*#ff6a2b/i)
+
+    const font = await app.request('/fonts/SmileySans-Oblique.woff2')
+    assert.equal(font.status, 200)
+    assert.ok(Number(font.headers.get('content-length') ?? 0) > 0)
+  })
+
   it('GET /api/未知路由 不被静态资源吞掉', async () => {
     const res = await makeApp(fixture('snapshot-monthly.json')).request('/api/nope')
     assert.equal(res.status, 404)

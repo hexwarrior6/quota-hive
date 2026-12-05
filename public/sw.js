@@ -1,10 +1,12 @@
 // 只缓存应用外壳；/api/* 永远走网络，避免把额度数据缓存成过期值。
-const CACHE = 'quotahive-shell-v1'
+const CACHE = 'quotahive-shell-v2'
 const SHELL = [
   '/',
   '/index.html',
+  '/tokens.css',
   '/styles.css',
   '/app.js',
+  '/fonts/SmileySans-Oblique.woff2',
   '/manifest.webmanifest',
   '/icons/icon.svg',
   '/icons/icon-192.png',

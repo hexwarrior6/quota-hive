@@ -1,4 +1,4 @@
-// QuotaHive PWA —— 纯前端，无构建步骤。
+// QuotaHive PWA —— 零构建，原生 ES Module。
 // 数据只来自 GET /api/quotas；token 与 API 地址存 localStorage。
 
 const STORAGE = {
@@ -13,6 +13,32 @@ const KIND_LABEL = {
   period: '周期',
 }
 
+const PLATFORM_LABEL = {
+  'github-copilot': 'GitHub Copilot',
+  qiniu: '七牛云',
+  sensenova: '商汤',
+  manual: '手动',
+}
+
+const MONOGRAM = {
+  'github-copilot': 'GH',
+  qiniu: '七',
+  sensenova: '商',
+  manual: 'M',
+}
+
+const ICON = {
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  alert:
+    '<path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/>',
+  lock: '<rect x="4" y="10" width="16" height="10" rx="1"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>',
+  inbox: '<path d="M4 13h4l2 3h4l2-3h4"/><path d="M4 13 6 5h12l2 8v6H4Z"/>',
+  eye:
+    '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
+  eyeOff:
+    '<path d="m3 3 18 18"/><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"/><path d="M9.9 5.2A10.5 10.5 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3 3.9"/><path d="M6.6 6.6C3.6 8.4 2 12 2 12s3.5 7 10 7a10.5 10.5 0 0 0 4.1-.8"/>',
+}
+
 const state = {
   token: localStorage.getItem(STORAGE.token) || '',
   apiBase: (localStorage.getItem(STORAGE.apiBase) || '').replace(/\/+$/, ''),
@@ -20,17 +46,29 @@ const state = {
   loading: false,
   error: null,
   unauthorized: false,
+  filter: 'all',
+  tokenVisible: false,
 }
 
 const els = {
-  main: document.getElementById('main'),
+  content: document.getElementById('content'),
   foot: document.getElementById('foot'),
+  overview: document.getElementById('overview'),
+  statTotal: document.getElementById('statTotal'),
+  statOk: document.getElementById('statOk'),
+  statBad: document.getElementById('statBad'),
+  overviewUpdated: document.getElementById('overviewUpdated'),
+  sectionHead: document.getElementById('sectionHead'),
+  filters: document.getElementById('filters'),
   refreshBtn: document.getElementById('refreshBtn'),
   settingsBtn: document.getElementById('settingsBtn'),
   dialog: document.getElementById('settingsDialog'),
   form: document.getElementById('settingsForm'),
   apiBaseInput: document.getElementById('apiBaseInput'),
   tokenInput: document.getElementById('tokenInput'),
+  toggleToken: document.getElementById('toggleToken'),
+  testBtn: document.getElementById('testBtn'),
+  testResult: document.getElementById('testResult'),
   cancelSettings: document.getElementById('cancelSettings'),
 }
 
@@ -38,18 +76,27 @@ const els = {
 
 function el(tag, props = {}, children = []) {
   const node = document.createElement(tag)
-  for (const [k, v] of Object.entries(props)) {
-    if (k === 'class') node.className = v
-    else if (k === 'text') node.textContent = v
-    else if (k === 'style') node.setAttribute('style', v)
-    else if (k.startsWith('on') && typeof v === 'function') node.addEventListener(k.slice(2), v)
-    else if (v !== undefined && v !== null) node.setAttribute(k, v)
+  for (const [key, value] of Object.entries(props)) {
+    if (value === undefined || value === null) continue
+    if (key === 'class') node.className = value
+    else if (key === 'text') node.textContent = value
+    else if (key === 'style') node.setAttribute('style', value)
+    else if (key === 'dataset') Object.assign(node.dataset, value)
+    else if (key.startsWith('on') && typeof value === 'function')
+      node.addEventListener(key.slice(2), value)
+    else node.setAttribute(key, value)
   }
   for (const child of [].concat(children)) {
-    if (child == null) continue
+    if (child === undefined || child === null) continue
     node.append(child.nodeType ? child : document.createTextNode(String(child)))
   }
   return node
+}
+
+function icon(name, size = 16) {
+  const wrap = el('span', { class: 'icon' })
+  wrap.innerHTML = `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[name] || ''}</svg>`
+  return wrap
 }
 
 function apiUrl(path) {
@@ -60,6 +107,14 @@ function headers() {
   const h = { Accept: 'application/json' }
   if (state.token) h.Authorization = `Bearer ${state.token}`
   return h
+}
+
+function pad2(n) {
+  return String(n).padStart(2, '0')
+}
+
+function formatNumber(n) {
+  return new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 }).format(n)
 }
 
 function formatCountdown(iso) {
@@ -83,7 +138,7 @@ function formatCountdown(iso) {
 function formatAgo(iso) {
   if (!iso) return ''
   const diff = Date.now() - new Date(iso).getTime()
-  if (Number.isNaN(diff) || diff < 0) return '刚刚'
+  if (Number.isNaN(diff) || diff < 0) return '刚刚更新'
   const min = Math.floor(diff / 60000)
   if (min < 1) return '刚刚更新'
   if (min < 60) return `${min} 分钟前更新`
@@ -92,48 +147,72 @@ function formatAgo(iso) {
   return `${Math.floor(hours / 24)} 天前更新`
 }
 
-function tone(percent) {
-  if (percent >= 85) return 'danger'
-  if (percent >= 60) return 'warn'
-  return ''
-}
-
 /* ---------------- rendering ---------------- */
 
 function renderWindow(w) {
   const used = Math.max(0, Math.min(100, Number(w.usedPercent) || 0))
   const remaining = Math.max(0, 100 - used)
-  const fill = el('div', { class: `bar-fill ${tone(used)}`.trim() })
-  // 下一帧再设宽度，触发过渡动画
-  requestAnimationFrame(() => {
-    fill.style.width = `${used}%`
+
+  const fill = el('div', {
+    class: `bar-fill${used >= 85 ? ' is-high' : ''}`,
+    style: `width:${used}%`,
   })
+
+  const reset = w.resetsAt
+    ? el('span', { class: 'reset' }, [
+        icon('clock', 12),
+        el('span', { dataset: { resetsAt: w.resetsAt }, text: formatCountdown(w.resetsAt) }),
+      ])
+    : null
 
   return el('div', { class: 'window' }, [
     el('div', { class: 'window-head' }, [
       el('span', { class: 'window-kind', text: KIND_LABEL[w.kind] || w.kind }),
-      el('span', { class: 'window-pct', text: `已用 ${used.toFixed(0)}%` }),
+      el('span', { class: 'window-pct' }, [
+        String(Math.round(used)),
+        el('span', { class: 'unit', text: '%' }),
+      ]),
     ]),
     el('div', { class: 'bar' }, [fill]),
-    el('div', { class: 'window-foot' }, [
-      el('span', { text: `剩余 ${remaining.toFixed(0)}%` }),
-      el('span', { text: formatCountdown(w.resetsAt) }),
+    el('div', { class: 'window-meta' }, [
+      el('span', { text: `剩余 ${Math.round(remaining)}%` }),
+      reset,
     ]),
   ])
 }
 
-function renderCard(q) {
+function renderCard(q, index) {
   const isError = q.status === 'error'
+  const platform = String(q.platform || 'manual').toLowerCase()
+
   const head = el('div', { class: 'card-head' }, [
-    el('span', { class: 'card-title', text: q.label || q.id }),
-    q.platform ? el('span', { class: 'badge', text: q.platform }) : null,
-    el('span', { class: 'status-dot', title: isError ? '采集失败' : '正常' }),
+    el('span', {
+      class: 'platform',
+      dataset: { platform },
+      text: MONOGRAM[platform] || platform.slice(0, 1).toUpperCase(),
+    }),
+    el('div', { class: 'card-heading' }, [
+      el('h3', { class: 'card-title', text: q.label || q.id, title: q.label || q.id }),
+      el('span', {
+        class: 'card-sub',
+        text: PLATFORM_LABEL[platform] || q.platform || 'unknown',
+      }),
+    ]),
+    el('span', { class: `status ${isError ? 'is-bad' : 'is-ok'}` }, [
+      el('i'),
+      isError ? '异常' : '正常',
+    ]),
   ])
 
   const body = []
 
   if (isError) {
-    body.push(el('div', { class: 'message', text: q.message || '采集失败，暂无数据' }))
+    body.push(
+      el('div', { class: 'message' }, [
+        icon('alert', 16),
+        el('span', { text: q.message || '采集失败，暂无数据' }),
+      ]),
+    )
   } else {
     if (q.balance && typeof q.balance.value === 'number') {
       body.push(
@@ -143,96 +222,209 @@ function renderCard(q) {
         ]),
       )
     }
+
     const windows = Array.isArray(q.windows) ? q.windows : []
     if (windows.length) {
       body.push(el('div', { class: 'windows' }, windows.map(renderWindow)))
     } else if (!q.balance) {
-      body.push(el('div', { class: 'window-foot', text: '暂无额度窗口' }))
+      body.push(el('div', { class: 'window-meta' }, [el('span', { text: '暂无额度窗口' })]))
     }
   }
 
   const foot = el('div', { class: 'card-foot' }, [
-    el('span', { text: isError ? '采集失败' : '正常' }),
-    el('span', { text: formatAgo(q.checkedAt) }),
+    el('span', { dataset: { ago: q.checkedAt }, text: formatAgo(q.checkedAt) }),
+    isError
+      ? el('button', {
+          class: 'text-btn',
+          type: 'button',
+          text: '重试',
+          onclick: () => load({ refresh: true }),
+        })
+      : el('span', { class: 'card-id', text: q.id }),
   ])
 
-  return el('div', { class: `card${isError ? ' error' : ''}` }, [head, ...body, foot])
+  return el(
+    'article',
+    {
+      class: `card${isError ? ' is-error' : ''}`,
+      dataset: { status: q.status },
+      style: `--i:${index}`,
+    },
+    [head, ...body, foot],
+  )
 }
 
-function formatNumber(n) {
-  return new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 }).format(n)
-}
-
-function renderState({ title, hint, action }) {
-  return el('div', { class: 'state-screen' }, [
-    el('div', { class: 'title', text: title }),
-    hint ? el('p', { class: 'hint', text: hint }) : null,
-    action || null,
+function renderState({ iconName, title, hint, action }) {
+  return el('div', { class: 'state' }, [
+    el('div', { class: 'state-icon' }, [icon(iconName, 22)]),
+    el('h2', { class: 'state-title', text: title }),
+    hint ? el('p', { class: 'state-hint', text: hint }) : null,
+    action ? el('div', { class: 'state-action' }, [action]) : null,
   ])
+}
+
+function renderSkeleton() {
+  const grid = el('div', { class: 'cards' })
+  for (let i = 0; i < 3; i += 1) {
+    grid.append(
+      el('article', { class: 'card skeleton', style: `--i:${i}` }, [
+        el('div', { class: 'sk-top' }, [
+          el('div', { class: 'sk-badge' }),
+          el('div', { class: 'sk-head' }, [
+            el('div', { class: 'sk-line w60' }),
+            el('div', { class: 'sk-line w30 sm' }),
+          ]),
+        ]),
+        el('div', { class: 'sk-window' }, [
+          el('div', { class: 'sk-line w40' }),
+          el('div', { class: 'sk-bar' }),
+          el('div', { class: 'sk-line w60 sm' }),
+        ]),
+        el('div', { class: 'sk-window' }, [
+          el('div', { class: 'sk-line w35' }),
+          el('div', { class: 'sk-bar' }),
+          el('div', { class: 'sk-line w60 sm' }),
+        ]),
+      ]),
+    )
+  }
+  els.content.append(grid)
+}
+
+function updateOverview(quotas) {
+  const ok = quotas.filter((q) => q.status === 'ok').length
+  const bad = quotas.filter((q) => q.status === 'error').length
+  els.statTotal.textContent = pad2(quotas.length)
+  els.statOk.textContent = String(ok)
+  els.statBad.textContent = String(bad)
+
+  if (state.data?.generatedAt) {
+    els.overviewUpdated.dataset.ago = state.data.generatedAt
+    els.overviewUpdated.textContent = formatAgo(state.data.generatedAt)
+  }
+}
+
+function updateChips(quotas) {
+  const counts = { all: quotas.length, ok: 0, error: 0 }
+  for (const q of quotas) {
+    if (q.status === 'ok' || q.status === 'error') counts[q.status] += 1
+  }
+  els.filters.querySelectorAll('.tab').forEach((tab) => {
+    const target = tab.querySelector('.tab-count')
+    if (target) target.textContent = String(counts[tab.dataset.filter] ?? 0)
+  })
+}
+
+function applyFilter() {
+  const cards = [...els.content.querySelectorAll('.card[data-status]')]
+  for (const card of cards) {
+    card.hidden = state.filter !== 'all' && card.dataset.status !== state.filter
+  }
+
+  const existing = els.content.querySelector('.filter-empty')
+  if (existing) existing.remove()
+
+  const visible = cards.filter((card) => !card.hidden).length
+  if (cards.length > 0 && visible === 0) {
+    els.content.append(el('div', { class: 'filter-empty', text: '没有符合当前筛选的账号。' }))
+  }
+}
+
+function updateLiveTimes() {
+  els.content.querySelectorAll('[data-resets-at]').forEach((node) => {
+    node.textContent = formatCountdown(node.dataset.resetsAt)
+  })
+  els.content.querySelectorAll('[data-ago]').forEach((node) => {
+    node.textContent = formatAgo(node.dataset.ago)
+  })
+  if (els.overviewUpdated.dataset.ago) {
+    els.overviewUpdated.textContent = formatAgo(els.overviewUpdated.dataset.ago)
+  }
+  updateFoot()
+}
+
+function updateFoot() {
+  const parts = []
+  if (state.data?.generatedAt) parts.push(`更新于 ${formatAgo(state.data.generatedAt)}`)
+  parts.push('每 5 分钟自动刷新')
+  if (state.error) parts.push('刷新失败 · 显示上次结果')
+  els.foot.textContent = parts.join(' · ')
 }
 
 function render() {
-  els.main.replaceChildren()
+  els.content.replaceChildren()
 
   if (state.unauthorized) {
-    els.main.append(
+    els.overview.hidden = true
+    els.sectionHead.hidden = true
+    els.content.append(
       renderState({
+        iconName: 'lock',
         title: '需要访问令牌',
-        hint: '服务端启用了 API_TOKEN。点下面按钮填写令牌后重试。',
+        hint: '服务端启用了 API_TOKEN。填写令牌后即可读取额度。',
         action: el('button', {
           class: 'btn primary',
+          type: 'button',
           text: '填写令牌',
           onclick: openSettings,
         }),
       }),
     )
-    els.foot.textContent = ''
+    updateFoot()
     return
   }
 
   if (!state.data && state.loading) {
-    els.main.append(
-      el('div', { class: 'state-screen', id: 'loadingState' }, [
-        el('div', { class: 'spinner' }),
-        el('p', { text: '正在读取额度…' }),
-      ]),
-    )
-    els.foot.textContent = ''
+    els.overview.hidden = true
+    els.sectionHead.hidden = true
+    renderSkeleton()
+    updateFoot()
     return
   }
 
   if (state.error && !state.data) {
-    els.main.append(
+    els.overview.hidden = true
+    els.sectionHead.hidden = true
+    els.content.append(
       renderState({
+        iconName: 'alert',
         title: '读取失败',
         hint: state.error,
         action: el('button', {
           class: 'btn primary',
+          type: 'button',
           text: '重试',
           onclick: () => load({ refresh: false }),
         }),
       }),
     )
-    els.foot.textContent = ''
+    updateFoot()
     return
   }
 
   const quotas = state.data?.quotas || []
-  if (!quotas.length) {
-    els.main.append(
+
+  if (quotas.length === 0) {
+    els.overview.hidden = true
+    els.sectionHead.hidden = true
+    els.content.append(
       renderState({
+        iconName: 'inbox',
         title: '还没有账号',
         hint: '在 config.yaml 里添加账号后刷新。',
       }),
     )
-  } else {
-    els.main.append(el('div', { class: 'cards' }, quotas.map(renderCard)))
+    updateFoot()
+    return
   }
 
-  const parts = []
-  if (state.data?.generatedAt) parts.push(formatAgo(state.data.generatedAt))
-  if (state.error) parts.push('刷新失败，显示上次结果')
-  els.foot.textContent = parts.join(' · ')
+  updateOverview(quotas)
+  els.overview.hidden = false
+  els.sectionHead.hidden = false
+  els.content.append(el('div', { class: 'cards' }, quotas.map((q, i) => renderCard(q, i))))
+  updateChips(quotas)
+  applyFilter()
+  updateLiveTimes()
 }
 
 /* ---------------- data ---------------- */
@@ -241,12 +433,14 @@ async function load({ refresh }) {
   if (state.loading) return
   state.loading = true
   state.error = null
-  els.refreshBtn.classList.add('spinning')
+  els.refreshBtn.classList.add('is-spinning')
   if (!state.data) render()
 
   try {
-    const url = apiUrl(`/api/quotas${refresh ? '?refresh=1' : ''}`)
-    const res = await fetch(url, { headers: headers(), cache: 'no-store' })
+    const res = await fetch(apiUrl(`/api/quotas${refresh ? '?refresh=1' : ''}`), {
+      headers: headers(),
+      cache: 'no-store',
+    })
 
     if (res.status === 401) {
       state.unauthorized = true
@@ -254,33 +448,81 @@ async function load({ refresh }) {
       render()
       return
     }
-    if (!res.ok) {
-      throw new Error(`服务返回 HTTP ${res.status}`)
-    }
-    const json = await res.json()
+
+    if (!res.ok) throw new Error(`服务返回 HTTP ${res.status}`)
+
+    state.data = await res.json()
     state.unauthorized = false
-    state.data = json
   } catch (err) {
     state.error = err instanceof Error ? err.message : String(err)
-    if (!state.data) state.data = null
   } finally {
     state.loading = false
-    els.refreshBtn.classList.remove('spinning')
+    els.refreshBtn.classList.remove('is-spinning')
     render()
   }
 }
 
 /* ---------------- settings ---------------- */
 
+function setEye(visible) {
+  state.tokenVisible = visible
+  els.tokenInput.type = visible ? 'text' : 'password'
+  els.toggleToken.setAttribute('aria-label', visible ? '隐藏令牌' : '显示令牌')
+  els.toggleToken.replaceChildren(icon(visible ? 'eyeOff' : 'eye', 18))
+}
+
+function setTest(text, tone) {
+  els.testResult.textContent = text
+  els.testResult.className = `test-result${tone ? ` is-${tone}` : ''}`
+}
+
+async function testConnection() {
+  const base = els.apiBaseInput.value.trim().replace(/\/+$/, '')
+  const token = els.tokenInput.value.trim()
+
+  setTest('测试中…', '')
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 10000)
+
+  try {
+    const res = await fetch(`${base}/api/quotas`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      signal: controller.signal,
+      cache: 'no-store',
+    })
+
+    if (res.status === 401) {
+      setTest('令牌无效（401）', 'bad')
+      return
+    }
+    if (!res.ok) {
+      setTest(`服务返回 HTTP ${res.status}`, 'bad')
+      return
+    }
+
+    const json = await res.json()
+    setTest(`连接成功 · ${json.quotas?.length ?? 0} 个账号`, 'ok')
+  } catch (err) {
+    setTest(err?.name === 'AbortError' ? '连接超时' : '无法连接', 'bad')
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 function openSettings() {
   els.apiBaseInput.value = state.apiBase
   els.tokenInput.value = state.token
+  setEye(false)
+  setTest('', '')
   if (typeof els.dialog.showModal === 'function') els.dialog.showModal()
   else els.dialog.setAttribute('open', '')
 }
 
-els.form.addEventListener('submit', (e) => {
-  e.preventDefault()
+/* ---------------- events ---------------- */
+
+els.form.addEventListener('submit', (event) => {
+  event.preventDefault()
+
   state.apiBase = els.apiBaseInput.value.trim().replace(/\/+$/, '')
   state.token = els.tokenInput.value.trim()
 
@@ -297,21 +539,36 @@ els.form.addEventListener('submit', (e) => {
 })
 
 els.cancelSettings.addEventListener('click', () => els.dialog.close())
-
 els.settingsBtn.addEventListener('click', openSettings)
 els.refreshBtn.addEventListener('click', () => load({ refresh: true }))
+els.toggleToken.addEventListener('click', () => setEye(!state.tokenVisible))
+els.testBtn.addEventListener('click', testConnection)
 
-// 回到前台且数据超过 60s，静默刷新一次
+els.filters.addEventListener('click', (event) => {
+  const tab = event.target.closest('.tab')
+  if (!tab) return
+  state.filter = tab.dataset.filter
+  els.filters.querySelectorAll('.tab').forEach((item) => {
+    item.classList.toggle('is-active', item === tab)
+  })
+  applyFilter()
+})
+
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return
   const at = state.data?.generatedAt
   if (!at || Date.now() - new Date(at).getTime() > 60_000) load({ refresh: false })
 })
 
-// 每 30s 重渲染相对时间 / 倒计时（用缓存数据，不发请求）
+// 实时更新相对时间与倒计时（用缓存数据，不发请求）
 setInterval(() => {
-  if (state.data && !state.loading) render()
+  if (state.data && !state.loading) updateLiveTimes()
 }, 30_000)
+
+// 每 5 分钟静默刷新一次
+setInterval(() => {
+  if (document.visibilityState === 'visible') load({ refresh: false })
+}, 5 * 60_000)
 
 /* ---------------- boot ---------------- */
 
