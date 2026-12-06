@@ -39,11 +39,11 @@ accounts:
       poolFilter: dedicated       # Flash-Lite 专用积分池
     disabled: false
 
-  # Token Harbor：Agent Pass 每周额度 + Free model allowance + 钱包余额
+  # Token Harbor：订阅周额度与免费模型额度
   - id: tokenharbor-main
     label: Token Harbor · 主账号
     collector: tokenharbor
-    credentialEnv: TOKENHARBOR_COOKIE
+    credentialEnv: TOKENHARBOR_API_KEY
     params:
       includeFreeAllowance: true
     disabled: false
@@ -51,7 +51,7 @@ accounts:
   - id: tokenharbor-alt
     label: Token Harbor · 副账号
     collector: tokenharbor
-    credentialEnv: TOKENHARBOR_COOKIE_2
+    credentialEnv: TOKENHARBOR_API_KEY_2
     params:
       includeFreeAllowance: true
     disabled: false

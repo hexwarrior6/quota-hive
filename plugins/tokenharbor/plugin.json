@@ -3,11 +3,11 @@
   "name": "Token Harbor",
   "monogram": "TH",
   "platform": "tokenharbor",
-  "description": "Token Harbor Agent Pass 额度与钱包余额查询（/api/me/free-tier + /api/wallet/live）",
+  "description": "Token Harbor 订阅周额度与免费模型额度查询（/api/cli/free-tier）",
   "entry": "index.ts",
   "credential": {
     "required": true,
-    "envHint": "TOKENHARBOR_COOKIE（tokenharbor.ai 已登录页面的请求 Cookie 头）"
+    "envHint": "TOKENHARBOR_API_KEY（Token Harbor 控制台的 API Key）"
   },
   "params": {
     "includeFreeAllowance": {

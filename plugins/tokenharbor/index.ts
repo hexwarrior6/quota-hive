@@ -11,8 +11,7 @@ import {
   type QuotaWindow,
 } from '../../src/kit.js'
 
-const FREE_TIER_URL = 'https://tokenharbor.ai/api/me/free-tier'
-const WALLET_LIVE_URL = 'https://tokenharbor.ai/api/wallet/live'
+const ALLOWANCE_URL = 'https://tokenharbor.ai/api/cli/free-tier'
 const MANIFEST_META = {
   id: 'tokenharbor',
   name: 'Token Harbor',
@@ -27,15 +26,14 @@ function parseIsoTime(raw: string | undefined): string | undefined {
 
 export function parseTokenHarborResponse(
   freeTierResp: unknown,
-  walletResp: unknown,
   opts: { checkedAt: string; includeFreeAllowance?: boolean },
 ): Omit<QuotaSnapshot, 'id' | 'label'> {
   const ft = (freeTierResp ?? null) as Record<string, unknown> | null
-  if (!ft || ft['ok'] !== true) {
-    throw new Error('Token Harbor /api/me/free-tier 响应无效或未登录（ok !== true）')
+  if (typeof ft?.['on_plan'] !== 'boolean' || num(ft['used_pct']) === undefined) {
+    throw new Error('Token Harbor 额度响应格式无效')
   }
 
-  const resetsAt = parseIsoTime(str(ft['reset_at']) ?? str(ft['period_ends_at']))
+  const resetsAt = parseIsoTime(str(ft['reset_at'])) ?? parseIsoTime(str(ft['period_ends_at']))
   const windows: QuotaWindow[] = []
 
   const planUsedPct = num(ft['plan_used_pct'])
@@ -59,21 +57,8 @@ export function parseTokenHarborResponse(
     })
   }
 
-  const walletRoot = (walletResp as { wallet?: Record<string, unknown> } | undefined)?.wallet
-  let balance: { value: number; currency: string } | undefined
-  if (walletRoot && typeof walletRoot === 'object') {
-    const totalUsd =
-      (num(walletRoot['balance_paid']) ?? 0) +
-      (num(walletRoot['balance_trial']) ?? 0) +
-      (num(walletRoot['balance_bonus']) ?? 0)
-    balance = {
-      value: Math.round(totalUsd * 10000) / 10000,
-      currency: 'USD',
-    }
-  }
-
-  if (windows.length === 0 && !balance) {
-    throw new Error('Token Harbor 响应缺少可用的额度窗口与钱包余额字段')
+  if (windows.length === 0) {
+    throw new Error('Token Harbor 没有可展示的额度窗口')
   }
 
   return {
@@ -81,50 +66,28 @@ export function parseTokenHarborResponse(
     status: 'ok',
     checkedAt: opts.checkedAt,
     windows,
-    ...(balance ? { balance } : {}),
   }
-}
-
-async function fetchAuthedJson(
-  url: string,
-  cookie: string,
-  fetchImpl: typeof fetch,
-  label: string,
-): Promise<unknown> {
-  const res = await fetchImpl(url, {
-    headers: {
-      cookie,
-      accept: 'application/json',
-      'user-agent': 'QuotaHive',
-    },
-  })
-  if (res.status === 401 || res.status === 403) {
-    throw new Error(
-      `Token Harbor 登录态已失效或被拒绝（HTTP ${res.status}）：请重新从浏览器复制 tokenharbor.ai 的 Cookie 更新环境变量`,
-    )
-  }
-  if (!res.ok) {
-    throw new Error(`Token Harbor ${label} HTTP ${res.status}`)
-  }
-  return res.json()
 }
 
 async function runCollect(account: AccountConfig, ctx: ProviderContext): Promise<QuotaSnapshot> {
   try {
-    let freeTierResp: unknown
-    let walletResp: unknown
     const fixtureData = ctx.readFixture<Record<string, unknown>>()
-    if (fixtureData) {
-      freeTierResp = fixtureData['freeTier'] ?? fixtureData
-      walletResp = fixtureData['wallet']
-    } else {
-      const cookie = ctx.requireEnv(
-        'Token Harbor 已登录页面的请求 Cookie 头（从浏览器 DevTools 复制）',
-      )
-      ;[freeTierResp, walletResp] = await Promise.all([
-        fetchAuthedJson(FREE_TIER_URL, cookie, ctx.fetch, '/api/me/free-tier'),
-        fetchAuthedJson(WALLET_LIVE_URL, cookie, ctx.fetch, '/api/wallet/live'),
-      ])
+    let payload: unknown = fixtureData?.['freeTier'] ?? fixtureData
+    if (!fixtureData) {
+      const key = ctx.requireEnv('Token Harbor 控制台的 API Key')
+      const res = await ctx.fetch(ALLOWANCE_URL, {
+        headers: { authorization: `Bearer ${key}`, accept: 'application/json' },
+      })
+      if (res.status === 401) {
+        throw new Error('Token Harbor API Key 无效或已撤销（HTTP 401）')
+      }
+      if (res.status === 403) {
+        throw new Error('Token Harbor 拒绝查询额度（HTTP 403），请检查账号邮箱是否已验证')
+      }
+      if (!res.ok) {
+        throw new Error(`Token Harbor 额度查询 HTTP ${res.status}`)
+      }
+      payload = await res.json()
     }
 
     const includeFreeAllowance = account.params?.['includeFreeAllowance'] !== false
@@ -133,7 +96,7 @@ async function runCollect(account: AccountConfig, ctx: ProviderContext): Promise
       label: account.label,
       platformName: MANIFEST_META.name,
       monogram: MANIFEST_META.monogram,
-      ...parseTokenHarborResponse(freeTierResp, walletResp, {
+      ...parseTokenHarborResponse(payload, {
         checkedAt: ctx.checkedAt,
         includeFreeAllowance,
       }),

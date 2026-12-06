@@ -1,28 +1,9 @@
 {
-  "freeTier": {
-    "ok": true,
-    "overage_billing": false,
-    "plan": {
-      "name": "Agent Pass",
-      "price_usd": 1.99,
-      "allowance_usd": 10,
-      "window_allowance_usd": 2.5,
-      "windows_per_month": 4,
-      "window_days": 7
-    },
-    "on_plan": true,
-    "req_used": 1167,
-    "reset_at": "2026-12-10T12:44:00.966+00:00",
-    "used_pct": 0,
-    "plan_used_pct": 53,
-    "period_ends_at": "2026-12-10T12:44:00.966+00:00"
-  },
-  "wallet": {
-    "wallet": {
-      "balance_paid": 0,
-      "balance_trial": 0,
-      "balance_bonus": 0,
-      "balance_bonus_locked": 0
-    }
-  }
+  "plan_name": "Agent Pass",
+  "on_plan": true,
+  "plan_used_pct": 53,
+  "used_pct": 0,
+  "period_ends_at": "2026-12-10T12:44:00.966+00:00",
+  "reset_at": "2026-12-10T12:44:00.966+00:00",
+  "activated": true
 }
