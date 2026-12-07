@@ -72,6 +72,7 @@ describe('parseKiroUsage', () => {
       label: 'KIRO STUDENT 套餐额度',
       usedPercent: 25,
       resetsAt: '2027-01-01T00:00:00.000Z',
+      periodMs: 30 * 86_400_000,
     })
     // 活动赠送：1000/4000 = 25%
     assert.equal(snap.windows[1]?.kind, 'period')

@@ -525,20 +525,32 @@ button {
   position: relative;
   height: 5px;
   margin-top: var(--s2);
-  background: rgba(247, 245, 239, 0.14);
-  overflow: hidden;
+  /* 灰色底色 = 已消耗部分（从右往左吃掉彩色剩余） */
+  background: #4b5560;
 }
 
 .bar-fill {
   height: 100%;
   width: 0;
   background: var(--orange);
-  clip-path: polygon(0 0, calc(100% - 5px) 0, 100% 100%, 0 100%);
   animation: grow 0.7s var(--ease-out) both;
 }
 
 .bar-fill.is-high {
   background: var(--danger);
+}
+
+/* 匀速消耗基准线：从右边缘量 expected%，标出「此刻应消耗到哪」。
+   彩色剩余缩过线（线露在彩色区右侧灰区）= 超预期；彩色还在线左 = 未达预期。 */
+.bar-pace {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  margin-right: -1px;
+  background: var(--paper);
+  box-shadow: 0 0 0 1px rgba(8, 11, 12, 0.55);
+  pointer-events: none;
 }
 
 @keyframes grow {

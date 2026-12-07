@@ -74,6 +74,9 @@ describe('parseSenseNovaPools（池选择 + 窗口映射）', () => {
     const snap = parseSenseNovaPools(resp, { poolFilter: 'default', checkedAt: CHECKED_AT })
     assert.equal(snap.windows[0]?.resetsAt, new Date(1794703716 * 1000).toISOString())
     assert.equal(snap.windows[1]?.resetsAt, new Date(1795074516 * 1000).toISOString())
+    // 5h / 7d 固定周期长度，供前端画匀速基准线
+    assert.equal(snap.windows[0]?.periodMs, 5 * 3_600_000)
+    assert.equal(snap.windows[1]?.periodMs, 7 * 86_400_000)
   })
 
   it('无 poolFilter → 第一个池', () => {

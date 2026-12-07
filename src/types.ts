@@ -7,6 +7,9 @@ export type QuotaWindow = {
   label?: string // 可选自定义窗口名称，优先于前端默认 kind 标签
   usedPercent: number // 0–100 已用
   resetsAt?: string // ISO 时间，客户端用来显示重置倒计时
+  /** 周期长度（毫秒）。固定周期窗口（5h/7d/每日/每月）填写；
+   *  前端据此画「匀速消耗基准线」= 已流逝周期占比。一次性额度窗口省略。 */
+  periodMs?: number
 }
 
 export type QuotaSnapshot = {

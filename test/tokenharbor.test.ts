@@ -34,6 +34,7 @@ describe('parseTokenHarborResponse', () => {
       label: '订阅周额度',
       usedPercent: 53,
       resetsAt: '2026-12-10T12:44:00.966Z',
+      periodMs: 7 * 86_400_000,
     })
     assert.deepEqual(snap.windows[1], {
       kind: 'period',

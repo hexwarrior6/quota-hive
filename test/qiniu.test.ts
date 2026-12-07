@@ -45,6 +45,7 @@ describe('parseQiniuQuota（控制台免费额度接口）', () => {
     assert.equal(snap.status, 'ok')
     assert.equal(snap.windows[0]?.kind, 'period')
     assert.equal(snap.windows[0]?.usedPercent.toFixed(2), '8.06')
+    assert.equal(snap.windows[0]?.periodMs, 86_400_000)
   })
 
   it('reset_at 来自接口（明日零点）', () => {

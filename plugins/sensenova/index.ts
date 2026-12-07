@@ -49,6 +49,7 @@ function windowFrom(
   pw: PoolWindow | undefined,
   kind: QuotaWindow['kind'],
   label: string,
+  periodMs?: number,
 ): QuotaWindow | null {
   const used = parseNum(pw?.used)
   const limit = parseNum(pw?.limit)
@@ -61,6 +62,7 @@ function windowFrom(
     ...(resetEpoch !== undefined && resetEpoch > 0
       ? { resetsAt: new Date(resetEpoch * 1000).toISOString() }
       : {}),
+    ...(periodMs !== undefined ? { periodMs } : {}),
   }
 }
 
@@ -74,8 +76,8 @@ export function parseSenseNovaPools(
   }
   const pool = pickPool(pools, opts.poolFilter)
   const windows = [
-    windowFrom(pool?.window_5h, 'session', '5小时额度'),
-    windowFrom(pool?.window_7d, 'weekly', '周额度'),
+    windowFrom(pool?.window_5h, 'session', '5小时额度', 5 * 3_600_000),
+    windowFrom(pool?.window_7d, 'weekly', '周额度', 7 * 86_400_000),
   ].filter((w): w is QuotaWindow => w !== null)
   if (windows.length === 0) {
     throw new Error(`积分池 "${String(pool?.name ?? pool?.id ?? '?')}" 缺少可用的 5h/7d 窗口字段`)

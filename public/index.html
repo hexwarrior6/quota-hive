@@ -13,8 +13,10 @@
     <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
     <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icons/icon-192.png" />
-    <link rel="stylesheet" href="/tokens.css" />
-    <link rel="stylesheet" href="/styles.css" />
+    <!-- ?v= 与 sw.js 的 CACHE 版本号保持同步：新版本号 = 新 URL，
+         同时击穿 Service Worker 与 Cloudflare 的缓存，强制回源。 -->
+    <link rel="stylesheet" href="/tokens.css?v=10" />
+    <link rel="stylesheet" href="/styles.css?v=10" />
   </head>
   <body>
     <div class="app">
@@ -171,6 +173,6 @@
       </form>
     </dialog>
 
-    <script type="module" src="/app.js"></script>
+    <script type="module" src="/app.js?v=10"></script>
   </body>
 </html>

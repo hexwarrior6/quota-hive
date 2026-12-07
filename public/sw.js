@@ -1,11 +1,15 @@
 // 只缓存应用外壳；/api/* 永远走网络，避免把额度数据缓存成过期值。
-const CACHE = 'quota-hive-shell-v6'
+// 版本号与 index.html 的 ?v= 保持同步：版本号 = 新 URL，
+// 新 cache 名让旧缓存整体失效，SHELL 预缓存带版本 URL 保证离线可用。
+const V = '10'
+const CACHE = `quota-hive-shell-v${V}`
 const SHELL = [
   '/',
   '/index.html',
-  '/tokens.css',
-  '/styles.css',
-  '/app.js',
+  `/tokens.css?v=${V}`,
+  `/styles.css?v=${V}`,
+  `/app.js?v=${V}`,
+  '/pace.js',
   '/fonts/SmileySans-Oblique.woff2',
   '/manifest.webmanifest',
   '/icons/icon.svg',

@@ -1,5 +1,6 @@
 // QuotaHive PWA —— 零构建，原生 ES Module。
 // 数据只来自 GET /api/quotas；token 与 API 地址存 localStorage。
+import { pacePercent } from './pace.js'
 
 const STORAGE = {
   token: 'qh.token',
@@ -137,12 +138,28 @@ function formatAgo(iso) {
 
 function renderWindow(w) {
   const used = Math.max(0, Math.min(100, Number(w.usedPercent) || 0))
-  const remaining = Math.max(0, 100 - used)
+  const remaining = 100 - used
 
+  const pace = pacePercent(w)
+
+  // 彩色柱 = 剩余额度，锚定左侧；右侧灰色（.bar 底色）= 已消耗，
+  // 消耗时彩色柱从右往左变短，缩向左边缘。
   const fill = el('div', {
     class: `bar-fill${used >= 85 ? ' is-high' : ''}`,
-    style: `width:${used}%`,
+    style: `width:${remaining}%`,
   })
+
+  const bar = el('div', { class: 'bar' }, [fill])
+  if (pace !== null) {
+    // 基准线标在「匀速消耗到此刻本应到达的边界」：从右边缘量 pace%。
+    bar.append(
+      el('span', {
+        class: 'bar-pace',
+        style: `right:${pace}%`,
+        title: `匀速基准 ${Math.round(pace)}%`,
+      }),
+    )
+  }
 
   const reset = w.resetsAt
     ? el('span', { class: 'reset' }, [
@@ -159,7 +176,7 @@ function renderWindow(w) {
         el('span', { class: 'unit', text: '%' }),
       ]),
     ]),
-    el('div', { class: 'bar' }, [fill]),
+    bar,
     el('div', { class: 'window-meta' }, [
       el('span', { text: `剩余 ${Math.round(remaining)}%` }),
       reset,

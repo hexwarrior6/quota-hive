@@ -96,6 +96,8 @@ export function parseKiroUsage(
       label: `${String(body?.subscriptionInfo?.subscriptionTitle ?? 'Kiro').trim()} 套餐额度`,
       usedPercent: clampPercent((used / limit) * 100),
       ...(reset ? { resetsAt: reset } : {}),
+      // 月度周期按名义 30 天估计，供前端画匀速基准线
+      periodMs: 30 * 86_400_000,
     })
     break
   }

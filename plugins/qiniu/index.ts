@@ -65,7 +65,7 @@ export function parseQiniuQuota(
     platform: 'qiniu',
     status: 'ok',
     checkedAt: opts.checkedAt,
-    windows: [{ kind: 'period', label: 'Conatus 免费额度', usedPercent, resetsAt }],
+    windows: [{ kind: 'period', label: 'Conatus 免费额度', usedPercent, resetsAt, periodMs: 86_400_000 }],
   }
 }
 

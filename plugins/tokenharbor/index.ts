@@ -43,6 +43,7 @@ export function parseTokenHarborResponse(
       label: '订阅周额度',
       usedPercent: clampPercent(planUsedPct),
       ...(resetsAt ? { resetsAt } : {}),
+      periodMs: 7 * 86_400_000,
     })
   }
 

@@ -67,7 +67,7 @@ export function parseCopilotUser(
     platform: 'github-copilot',
     status: 'ok',
     checkedAt,
-    windows: [{ kind: 'monthly', usedPercent, resetsAt }],
+    windows: [{ kind: 'monthly', usedPercent, resetsAt, periodMs: 30 * 86_400_000 }],
   }
 }
 

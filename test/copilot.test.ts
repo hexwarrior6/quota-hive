@@ -27,6 +27,7 @@ describe('parseCopilotUser（回归：归档 PLAN §3 字段语义）', () => {
     assert.equal(snap.status, 'ok')
     assert.equal(snap.windows[0]?.kind, 'monthly')
     assert.equal(snap.windows[0]?.usedPercent, 50)
+    assert.equal(snap.windows[0]?.periodMs, 30 * 86_400_000)
   })
 
   it('unlimited 哨兵 → 0% 已用', () => {
