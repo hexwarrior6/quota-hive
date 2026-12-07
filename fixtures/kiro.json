@@ -1,0 +1,55 @@
+{
+  "nextDateReset": 1798761600.0,
+  "daysUntilReset": 0,
+  "subscriptionInfo": {
+    "subscriptionTitle": "KIRO STUDENT",
+    "type": "Q_DEVELOPER_STANDALONE_STUDENT",
+    "overageCapability": "OVERAGE_INCAPABLE",
+    "subscriptionManagementTarget": "MANAGE",
+    "upgradeCapability": "UPGRADE_CAPABLE"
+  },
+  "overageConfiguration": {
+    "overageStatus": "DISABLED"
+  },
+  "userInfo": {
+    "email": "student@example.com",
+    "userId": "d-xxxx"
+  },
+  "usageBreakdownList": [
+    {
+      "resourceType": "CREDIT",
+      "displayName": "Credit",
+      "displayNamePlural": "Credits",
+      "currentUsage": 0,
+      "currentUsageWithPrecision": 123.45,
+      "usageLimit": 1000,
+      "usageLimitWithPrecision": 1000.0,
+      "unit": "INVOCATIONS",
+      "currency": "USD",
+      "overageCap": 10000,
+      "overageRate": 0.04,
+      "currentOverages": 0,
+      "nextDateReset": 1798761600.0,
+      "bonuses": [
+        {
+          "bonusCode": "kiroween2-6-xxxxxxxx",
+          "displayName": "kiroween2-6",
+          "description": "bonus code for kiroween2-6",
+          "status": "ACTIVE",
+          "currentUsage": 0.0,
+          "usageLimit": 4000.0,
+          "redeemedAt": 1796242117.219,
+          "expiresAt": 1798790400.0
+        },
+        {
+          "bonusCode": "expired-bonus",
+          "displayName": "old-bonus",
+          "status": "EXPIRED",
+          "currentUsage": 100.0,
+          "usageLimit": 500.0,
+          "expiresAt": 1700000000.0
+        }
+      ]
+    }
+  ]
+}

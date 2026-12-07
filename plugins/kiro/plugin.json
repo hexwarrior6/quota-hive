@@ -1,0 +1,13 @@
+{
+  "id": "kiro",
+  "name": "Kiro",
+  "monogram": "Ki",
+  "platform": "kiro",
+  "description": "Kiro（Amazon Q Developer）套餐额度与活动赠送额度（GetUsageLimits，支持 refresh_token 自动续期）",
+  "entry": "index.ts",
+  "credential": {
+    "required": false,
+    "envHint": "KIRO（refresh_token 凭据文件 /data/kiro-token.json 或 ~/.config/quotahive/kiro-token.json）"
+  },
+  "params": {}
+}

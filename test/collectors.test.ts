@@ -120,10 +120,11 @@ describe('collector 分发', () => {
 describe('config.yaml 集成：全账号 collect 成功', () => {
   const accounts = loadAccounts()
 
-  it('配了 6 个账号：copilot / qiniu / sensenova 双池 / tokenharbor 双账号', () => {
-    assert.equal(accounts.length, 6)
+  it('配了 7 个账号：copilot / qiniu / sensenova 双池 / tokenharbor 双账号 / kiro', () => {
+    assert.equal(accounts.length, 7)
     assert.deepEqual(accounts.map((a) => a.collector).sort(), [
       'copilot',
+      'kiro',
       'qiniu',
       'sensenova',
       'sensenova',
@@ -134,6 +135,7 @@ describe('config.yaml 集成：全账号 collect 成功', () => {
       accounts.map((a) => a.id).sort(),
       [
         'copilot-main',
+        'kiro-main',
         'qiniu-main',
         'sensenova-lite',
         'sensenova-main',

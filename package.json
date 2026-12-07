@@ -11,6 +11,7 @@
     "start": "tsx src/server.ts",
     "test": "node --import tsx --test test/*.test.ts",
     "sensenova:token": "tsx scripts/sensenova-token.ts",
+    "kiro:token": "tsx scripts/kiro-token.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

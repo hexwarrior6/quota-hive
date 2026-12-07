@@ -1,0 +1,7 @@
+{
+  "refresh_token": "rt-expired",
+  "profile_arn": "arn:aws:codewhisperer:us-east-1:000000000000:profile/EXAMPLEARN00",
+  "access_token": "at-expired",
+  "expires_at": "2000-01-01T00:00:00.000Z",
+  "provider": "google"
+}

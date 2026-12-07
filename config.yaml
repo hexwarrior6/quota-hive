@@ -54,3 +54,13 @@ accounts:
     params:
       includeFreeAllowance: true
     disabled: false
+
+  # Kiro（Amazon Q Developer）学生账号：套餐 CREDIT 额度 + 活动赠送额度。
+  # 凭据走 refresh_token 自动续期（refresh_token 不轮换，可长期复用）：
+  #   npm run kiro:token -- '<Windows/Mac kiro-cli 本地库 auth_kv 表 kirocli:social:token 导出的整串 JSON>'
+  # 凭据文件默认 /data/kiro-token.json（本地回退 ~/.config/quotahive/kiro-token.json）。
+  - id: kiro-main
+    label: Kiro · 学生账号
+    collector: kiro
+    credentialEnv: KIRO
+    disabled: false
