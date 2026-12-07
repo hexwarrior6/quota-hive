@@ -1,4 +1,9 @@
-// 七牛云 AI 大模型推理插件（plugins/qiniu/index.ts）
+// 七牛云 AI 插件（plugins/qiniu/index.ts）
+// 数据源：控制台免费额度接口（与面板"今日剩余"一致）。
+// 鉴权：七牛标准 AK/SK 签名（Authorization: Qiniu <AK>:<sign>，HMAC-SHA1 + URL-safe Base64）。
+//   实测 portal.qiniu.com 免费额度端点接受该签名 → 用永久 AK/SK，无需 PORTAL_SESSION Cookie、不会过期。
+// 免费额度是账号级共享池，不走 /v3/stat/usage 用量统计（实测当天用量该接口恒为 0）。
+import { createHmac } from 'node:crypto'
 import {
   clampPercent,
   createProviderContext,
@@ -11,8 +16,8 @@ import {
   type QuotaSnapshot,
 } from '../../src/kit.js'
 
-const HOST = 'api.qnaigc.com'
-const KTOKEN_MULTIPLIER = 1000
+const PORTAL_HOST = 'portal.qiniu.com'
+const DEFAULT_CAMPAIGN = '1024-free'
 const MANIFEST_META = {
   id: 'qiniu',
   name: '七牛云',
@@ -20,86 +25,104 @@ const MANIFEST_META = {
   platform: 'qiniu',
 }
 
-function todayShanghai(now: Date): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai' }).format(now)
+function parseIsoTime(raw: string | undefined): string | undefined {
+  if (!raw || Number.isNaN(Date.parse(raw))) return undefined
+  return new Date(raw).toISOString()
 }
 
-interface UsageEntry {
-  id?: string
-  name?: string
-  items?: Array<{ name?: string; unit?: string; total?: unknown }>
+export interface QiniuQuotaData {
+  verified?: boolean
+  limit?: unknown
+  used?: unknown
+  remaining?: unknown
+  reset_at?: string
 }
 
-function tokensUsedToday(usageData: unknown, modelFilter: string | undefined): number {
-  const entries = Array.isArray(usageData) ? (usageData as UsageEntry[]) : []
-  let kTokens = 0
-  for (const entry of entries) {
-    if (
-      modelFilter &&
-      !String(entry.id ?? '').includes(modelFilter) &&
-      !String(entry.name ?? '').includes(modelFilter)
-    ) {
-      continue
-    }
-    for (const item of entry.items ?? []) {
-      kTokens += num(item?.total) ?? 0
-    }
-  }
-  return kTokens * KTOKEN_MULTIPLIER
-}
-
-export function parseQiniuTokenUsage(
-  usageResp: unknown,
-  opts: { dailyTokenLimit: number; modelFilter?: string; checkedAt: string; now: Date },
+export function parseQiniuQuota(
+  quotaResp: unknown,
+  opts: { checkedAt: string; now: Date; fallbackLimit?: number },
 ): Omit<QuotaSnapshot, 'id' | 'label'> {
-  const data = (usageResp as { data?: unknown } | undefined)?.data
-  const tokensUsed = tokensUsedToday(data, opts.modelFilter)
-  const usedPercent = clampPercent((tokensUsed / opts.dailyTokenLimit) * 100)
+  const body = (quotaResp ?? null) as { status?: boolean; data?: QiniuQuotaData | null } | null
+  if (body?.status !== true || !body.data) {
+    throw new Error('七牛云免费额度接口返回失败')
+  }
+  const data = body.data
+  if (data.verified !== true) {
+    throw new Error('七牛云免费额度接口未认证（verified=false），请检查 AK/SK 或实名认证状态')
+  }
+
+  const apiLimit = num(data.limit)
+  const limit = apiLimit && apiLimit > 0 ? apiLimit : num(opts.fallbackLimit)
+  const used = num(data.used)
+  if (!limit || limit <= 0 || used === undefined) {
+    throw new Error('七牛云免费额度响应缺少有效 limit/used')
+  }
+
+  const usedPercent = clampPercent((used / limit) * 100)
+  const resetsAt = parseIsoTime(data.reset_at) ?? resolveResetsAt('midnight', opts.now)
+
   return {
     platform: 'qiniu',
     status: 'ok',
     checkedAt: opts.checkedAt,
-    windows: [{ kind: 'period', usedPercent, resetsAt: resolveResetsAt('midnight', opts.now) }],
+    windows: [{ kind: 'period', label: 'Conatus 免费额度', usedPercent, resetsAt }],
   }
 }
 
-async function usageGet(
-  query: string,
-  apiKey: string,
+// 生成七牛管理凭证：GET 无 body 的签名串 = METHOD + " " + path + "\nHost: " + host + "\n\n"
+function qiniuAuthHeader(accessKey: string, secretKey: string, path: string, host: string): string {
+  const signString = `GET ${path}\nHost: ${host}\n\n`
+  const hmac = createHmac('sha1', secretKey)
+  hmac.update(signString)
+  const encodedSign = hmac.digest().toString('base64').replace(/\+/g, '-').replace(/\//g, '_')
+  return `Qiniu ${accessKey}:${encodedSign}`
+}
+
+async function quotaGet(
+  campaign: string,
+  accessKey: string,
+  secretKey: string,
   fetchImpl: typeof fetch,
 ): Promise<unknown> {
-  const res = await fetchImpl(`https://${HOST}/v3/stat/usage?${query}`, {
-    headers: { authorization: `Bearer ${apiKey}` },
+  const url = `https://${PORTAL_HOST}/api/proxy/ai-inference/inapi/v1/free-model-campaigns/${encodeURIComponent(campaign)}/quota`
+  const path = new URL(url).pathname
+  const res = await fetchImpl(url, {
+    headers: {
+      accept: 'application/json',
+      authorization: qiniuAuthHeader(accessKey, secretKey, path, PORTAL_HOST),
+    },
   })
+  if (res.status === 401 || res.status === 403) {
+    throw new Error(
+      `七牛云免费额度接口鉴权被拒（HTTP ${res.status}）。请检查 config.yaml 的 accessKey（AK）与环境变量 ` +
+        'QINIU_SECRET_KEY（SK）是否正确、密钥是否已启用且未吊销。',
+    )
+  }
   if (!res.ok) {
-    throw new Error(`七牛云 /v3/stat/usage HTTP ${res.status}`)
+    throw new Error(`七牛云免费额度接口 HTTP ${res.status}`)
   }
-  const body = (await res.json()) as { status?: boolean; error?: string; data?: unknown }
-  if (body.status !== true) {
-    throw new Error(`七牛云用量接口返回失败：${body.error ?? 'unknown'}`)
-  }
-  return body
+  return res.json()
 }
 
 async function runCollect(account: AccountConfig, ctx: ProviderContext): Promise<QuotaSnapshot> {
   try {
-    const dailyTokenLimit = num(account.params?.['dailyTokenLimit'])
-    if (!dailyTokenLimit || dailyTokenLimit <= 0) {
-      throw new Error(
-        `账号 "${account.id}" 缺少 dailyTokenLimit（活动每日免费 Token 额度是赠送配置，不走 API，需在 config.yaml 配置）`,
-      )
-    }
-    const modelFilter = str(account.params?.['modelFilter'])
+    const campaign = str(account.params?.['campaign']) || DEFAULT_CAMPAIGN
+    const fallbackLimit = num(account.params?.['dailyTokenLimit'])
 
-    let usageResp: unknown
+    let quotaResp: unknown
     const fixtureData = ctx.readFixture<Record<string, unknown>>()
     if (fixtureData) {
-      usageResp = fixtureData['usage'] ?? fixtureData
+      quotaResp = fixtureData['quota'] ?? fixtureData
     } else {
-      const apiKey = ctx.requireEnv('七牛 AI 推理的模型调用 Key，sk- 开头')
-      const today = todayShanghai(ctx.now)
-      const query = `granularity=day&start=${encodeURIComponent(`${today}T00:00:00+08:00`)}&end=${encodeURIComponent(`${today}T23:59:59+08:00`)}`
-      usageResp = await usageGet(query, apiKey, ctx.fetch)
+      // AK 优先读环境变量；params.accessKey 仅作回退。
+      const accessKey = process.env['QINIU_ACCESS_KEY'] ?? str(account.params?.['accessKey'])
+      if (!accessKey) {
+        throw new Error(
+          '缺少七牛 AccessKey：请设置环境变量 QINIU_ACCESS_KEY（portal.qiniu.com/developer/user/key 可查）',
+        )
+      }
+      const secretKey = ctx.requireEnv('七牛 SecretKey（portal.qiniu.com/developer/user/key 可查）')
+      quotaResp = await quotaGet(campaign, accessKey, secretKey, ctx.fetch)
     }
 
     return {
@@ -107,11 +130,10 @@ async function runCollect(account: AccountConfig, ctx: ProviderContext): Promise
       label: account.label,
       platformName: MANIFEST_META.name,
       monogram: MANIFEST_META.monogram,
-      ...parseQiniuTokenUsage(usageResp, {
-        dailyTokenLimit,
-        modelFilter,
+      ...parseQiniuQuota(quotaResp, {
         checkedAt: ctx.checkedAt,
         now: ctx.now,
+        fallbackLimit,
       }),
     }
   } catch (err) {
@@ -119,10 +141,7 @@ async function runCollect(account: AccountConfig, ctx: ProviderContext): Promise
   }
 }
 
-export async function collectQiniu(
-  account: AccountConfig,
-  fetchImpl: typeof fetch = fetch,
-): Promise<QuotaSnapshot> {
+export async function collectQiniu(account: AccountConfig, fetchImpl: typeof fetch = fetch): Promise<QuotaSnapshot> {
   return runCollect(account, createProviderContext(account, MANIFEST_META, { fetchImpl }))
 }
 

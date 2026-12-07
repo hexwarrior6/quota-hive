@@ -1,15 +1,12 @@
 {
-  "usage": {
+  "quota": {
     "status": true,
-    "data": [
-      {
-        "id": "qiniu/conatus-free",
-        "name": "Conatus Free",
-        "items": [
-          { "name": "输入 Token", "unit": "kToken", "total": 1500 },
-          { "name": "输出 Token", "unit": "kToken", "total": 30 }
-        ]
-      }
-    ]
+    "data": {
+      "verified": true,
+      "limit": 100000000,
+      "used": 8058816,
+      "remaining": 91941184,
+      "reset_at": "2026-12-08T00:00:00+08:00"
+    }
   }
 }

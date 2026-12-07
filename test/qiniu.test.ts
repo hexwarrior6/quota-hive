@@ -3,12 +3,13 @@ import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 import { collect } from '../src/collectors/index.js'
-import { collectQiniu, parseQiniuTokenUsage } from '../plugins/qiniu/index.js'
+import { collectQiniu, parseQiniuQuota } from '../plugins/qiniu/index.js'
 import { loadAccounts } from '../src/config.js'
 import type { AccountConfig } from '../src/types.js'
 
-const CHECKED_AT = '2026-11-15T08:00:00.000Z'
+const CHECKED_AT = '2026-12-07T01:17:38.000Z'
 const NOW = new Date(CHECKED_AT)
+const AK = 'ak-test-123'
 
 const account = (over: Partial<AccountConfig>): AccountConfig => ({
   id: 't',
@@ -17,177 +18,162 @@ const account = (over: Partial<AccountConfig>): AccountConfig => ({
   ...over,
 })
 
-const usageResp = (body: Record<string, unknown>) => ({ status: true, data: body.data ?? body })
+const quotaResp = (over: Partial<Record<string, unknown>> = {}) => ({
+  status: true,
+  data: { verified: true, limit: 100_000_000, used: 8_058_816, remaining: 91_941_184, reset_at: '2026-12-08T00:00:00+08:00', ...over },
+})
 
-describe('parseQiniuTokenUsage（配置总额 − 当日 Token 消耗）', () => {
-  it('items kToken 求和 ×1000 → 已用百分比（1.53M / 1 亿 = 1.53%）', () => {
-    const snap = parseQiniuTokenUsage(
-      usageResp({
-        data: [
-          {
-            id: 'qiniu/conatus-free',
-            name: 'Conatus Free',
-            items: [
-              { name: '输入 Token', unit: 'kToken', total: 1500 },
-              { name: '输出 Token', unit: 'kToken', total: 30 },
-            ],
-          },
-        ],
-      }),
-      { dailyTokenLimit: 100_000_000, checkedAt: CHECKED_AT, now: NOW },
-    )
+// 真实模式需要 AK/SK 两个环境变量；用完恢复，避免污染其他用例
+async function withCreds(fn: () => Promise<void>, accessKey = AK, secretKey = 'sk-test') {
+  const saved = { AK: process.env['QINIU_ACCESS_KEY'], SK: process.env['QINIU_SECRET_KEY'] }
+  process.env['QINIU_ACCESS_KEY'] = accessKey
+  process.env['QINIU_SECRET_KEY'] = secretKey
+  try {
+    await fn()
+  } finally {
+    for (const [k, v] of Object.entries(saved) as Array<[string, string | undefined]>) {
+      const envKey = k === 'AK' ? 'QINIU_ACCESS_KEY' : 'QINIU_SECRET_KEY'
+      if (v !== undefined) process.env[envKey] = v
+      else delete process.env[envKey]
+    }
+  }
+}
+
+describe('parseQiniuQuota（控制台免费额度接口）', () => {
+  it('used/limit → 已用百分比（8.0588M / 1 亿 ≈ 8.06%）', () => {
+    const snap = parseQiniuQuota(quotaResp(), { checkedAt: CHECKED_AT, now: NOW })
     assert.equal(snap.status, 'ok')
     assert.equal(snap.windows[0]?.kind, 'period')
-    assert.equal(snap.windows[0]?.usedPercent, 1.53)
+    assert.equal(snap.windows[0]?.usedPercent.toFixed(2), '8.06')
+  })
+
+  it('reset_at 来自接口（明日零点）', () => {
+    const snap = parseQiniuQuota(quotaResp(), { checkedAt: CHECKED_AT, now: NOW })
     const resetsAt = snap.windows[0]?.resetsAt
     assert.ok(resetsAt)
-    assert.equal(new Date(resetsAt!).getHours(), 0) // 本地零点
+    assert.equal(new Date(resetsAt!).getHours(), 0)
+    assert.equal(new Date(resetsAt!).getDate(), 8)
   })
 
-  it('modelFilter 只统计匹配的模型', () => {
-    const snap = parseQiniuTokenUsage(
-      usageResp({
-        data: [
-          { id: 'qiniu/conatus-free', name: 'Conatus Free', items: [{ unit: 'kToken', total: 1500 }] },
-          { id: 'other/paid-model', name: 'Paid', items: [{ unit: 'kToken', total: 999999 }] },
-        ],
-      }),
-      { dailyTokenLimit: 100_000_000, modelFilter: 'conatus', checkedAt: CHECKED_AT, now: NOW },
-    )
-    assert.equal(snap.windows[0]?.usedPercent, 1.5)
-  })
-
-  it('无消耗（data 空）→ 0% 已用', () => {
-    const snap = parseQiniuTokenUsage(usageResp({ data: [] }), {
-      dailyTokenLimit: 100_000_000,
+  it('接口 limit 缺失/为 0 → 回退 dailyTokenLimit', () => {
+    const snap = parseQiniuQuota(quotaResp({ limit: 0 }), {
       checkedAt: CHECKED_AT,
       now: NOW,
+      fallbackLimit: 100_000_000,
     })
-    assert.equal(snap.status, 'ok')
-    assert.equal(snap.windows[0]?.usedPercent, 0)
+    assert.equal(snap.windows[0]?.usedPercent.toFixed(2), '8.06')
   })
 
-  it('超限收敛到 100%', () => {
-    const snap = parseQiniuTokenUsage(
-      usageResp({ data: [{ items: [{ unit: 'kToken', total: 200_000 }] }] }), // 2 亿 > 1 亿
-      { dailyTokenLimit: 100_000_000, checkedAt: CHECKED_AT, now: NOW },
-    )
-    assert.equal(snap.windows[0]?.usedPercent, 100)
+  it('未认证 verified=false → 报错', () => {
+    assert.throws(() => parseQiniuQuota(quotaResp({ verified: false }), { checkedAt: CHECKED_AT, now: NOW }))
+  })
+
+  it('status=false → 报错', () => {
+    assert.throws(() => parseQiniuQuota({ status: false }, { checkedAt: CHECKED_AT, now: NOW }))
+  })
+
+  it('缺少 limit/used → 报错', () => {
+    assert.throws(() => parseQiniuQuota({ status: true, data: { verified: true } }, { checkedAt: CHECKED_AT, now: NOW }))
   })
 })
 
 describe('collectQiniu', () => {
-  it('fixture 替身：解析 fixtures/qiniu-responses.json，不发任何对外请求', async () => {
-    const fixtureAbs = path.join(
-      path.dirname(fileURLToPath(import.meta.url)),
-      '../fixtures/qiniu-responses.json',
-    )
+  it('fixture 替身：解析 fixtures/qiniu-responses.json，不发对外请求', async () => {
+    const fixtureAbs = path.join(path.dirname(fileURLToPath(import.meta.url)), '../fixtures/qiniu-responses.json')
     const snap = await collect(
-      account({
-        fixture: fixtureAbs,
-        params: { dailyTokenLimit: 100_000_000, modelFilter: 'conatus' },
-        credentialEnv: 'QINIU_API_KEY',
-      }),
+      account({ fixture: fixtureAbs, credentialEnv: 'QINIU_SECRET_KEY' }),
     )
     assert.equal(snap.status, 'ok')
     assert.equal(snap.windows[0]?.kind, 'period')
-    assert.equal(snap.windows[0]?.usedPercent, 1.53)
+    assert.equal(snap.windows[0]?.usedPercent.toFixed(2), '8.06')
     assert.ok(snap.windows[0]?.resetsAt)
-    assert.equal(new Date(snap.windows[0]!.resetsAt!).getHours(), 0)
   })
 
-  it('真实模式缺凭据 → error 快照并指明环境变量名（不炸进程）', async () => {
-    const keys = ['QINIU_API_KEY'] as const
-    const saved: Array<[string, string | undefined]> = keys.map((k) => [k, process.env[k]])
-    for (const [k] of saved) delete process.env[k]
+  it('真实模式缺 SK → error 快照并指明环境变量名', async () => {
+    const savedAK = process.env['QINIU_ACCESS_KEY']
+    const savedSK = process.env['QINIU_SECRET_KEY']
+    process.env['QINIU_ACCESS_KEY'] = AK
+    delete process.env['QINIU_SECRET_KEY']
     try {
-      const snap = await collectQiniu(
-        account({ credentialEnv: 'QINIU_API_KEY', params: { dailyTokenLimit: 100_000_000 } }),
-      )
+      const snap = await collectQiniu(account({ credentialEnv: 'QINIU_SECRET_KEY' }))
       assert.equal(snap.status, 'error')
-      assert.match(snap.message ?? '', /QINIU_API_KEY/)
+      assert.match(snap.message ?? '', /QINIU_SECRET_KEY/)
     } finally {
-      for (const [k, v] of saved) {
-        if (v !== undefined) process.env[k] = v
-      }
+      if (savedAK !== undefined) process.env['QINIU_ACCESS_KEY'] = savedAK
+      else delete process.env['QINIU_ACCESS_KEY']
+      if (savedSK !== undefined) process.env['QINIU_SECRET_KEY'] = savedSK
+      else delete process.env['QINIU_SECRET_KEY']
     }
   })
 
-  it('真实模式：Bearer 请求 → 响应正确解析（mock fetch，无真实外呼）', async () => {
-    const saved = process.env['QINIU_API_KEY']
-    process.env['QINIU_API_KEY'] = 'sk-testkey123'
+  it('真实模式缺 AK → error 快照并指明 QINIU_ACCESS_KEY', async () => {
+    const saved = process.env['QINIU_ACCESS_KEY']
+    delete process.env['QINIU_ACCESS_KEY']
     try {
-      const calls: Array<{ url: string; auth: string }> = []
+      const snap = await collectQiniu(account({ credentialEnv: 'QINIU_SECRET_KEY' }), async () => {
+        throw new Error('不应发起请求')
+      })
+      assert.equal(snap.status, 'error')
+      assert.match(snap.message ?? '', /QINIU_ACCESS_KEY/)
+    } finally {
+      if (saved !== undefined) process.env['QINIU_ACCESS_KEY'] = saved
+    }
+  })
+
+  it('真实模式：AK/SK 签名请求 → 响应正确解析（mock fetch，无真实外呼）', async () => {
+    await withCreds(async () => {
+      const calls: Array<{ url: string; authorization: string }> = []
       const fakeFetch = (async (url: string | URL, init?: RequestInit) => {
         calls.push({
           url: String(url),
-          auth: String((init?.headers as Record<string, string>)['authorization']),
+          authorization: String((init?.headers as Record<string, string>)['authorization']),
         })
-        return new Response(
-          JSON.stringify({
-            status: true,
-            data: [
-              {
-                id: 'qiniu/conatus-free',
-                name: 'Conatus Free',
-                items: [{ name: '输入 Token', unit: 'kToken', total: 500 }],
-              },
-            ],
-          }),
-          { status: 200 },
-        )
+        return new Response(JSON.stringify(quotaResp()), { status: 200 })
       }) as unknown as typeof fetch
 
       const snap = await collectQiniu(
-        account({
-          credentialEnv: 'QINIU_API_KEY',
-          params: { dailyTokenLimit: 100_000_000, modelFilter: 'conatus' },
-        }),
+        account({ credentialEnv: 'QINIU_SECRET_KEY', params: { campaign: '1024-free' } }),
         fakeFetch,
       )
       assert.equal(snap.status, 'ok')
-      assert.equal(snap.windows[0]?.usedPercent, 0.5) // 500k = 0.5M / 1 亿
-      assert.equal(calls.length, 1, '只调用量端点')
-      assert.match(calls[0]!.url, /granularity=day/)
-      assert.match(calls[0]!.url, /start=\d{4}-\d{2}-\d{2}T00%3A00%3A00%2B08%3A00/)
-      assert.equal(calls[0]!.auth, 'Bearer sk-testkey123')
-    } finally {
-      if (saved !== undefined) process.env['QINIU_API_KEY'] = saved
-      else delete process.env['QINIU_API_KEY']
-    }
+      assert.equal(snap.windows[0]?.usedPercent.toFixed(2), '8.06')
+      assert.equal(calls.length, 1)
+      assert.match(calls[0]!.url, /free-model-campaigns\/1024-free\/quota/)
+      // Authorization 是 Qiniu AK:签名 格式（HMAC-SHA1 + URL-safe Base64，带 base64 padding '='）
+      assert.match(calls[0]!.authorization, new RegExp(`^Qiniu ${AK}:[A-Za-z0-9_-]+=*$`))
+    })
   })
 
-  it('缺 dailyTokenLimit → 明确报错（赠送上限需配置）', async () => {
-    const snap = await collectQiniu(account({ credentialEnv: 'QINIU_API_KEY' }), async () => {
-      throw new Error('不应发起请求')
-    })
-    assert.equal(snap.status, 'error')
-    assert.match(snap.message ?? '', /dailyTokenLimit/)
+  it('HTTP 401 → 返回 AK/SK 鉴权提示', async () => {
+    await withCreds(async () => {
+      const fakeFetch = (async () =>
+        new Response('unauthorized', { status: 401 })) as unknown as typeof fetch
+      const snap = await collectQiniu(
+        account({ credentialEnv: 'QINIU_SECRET_KEY' }),
+        fakeFetch,
+      )
+      assert.equal(snap.status, 'error')
+      assert.match(snap.message ?? '', /QINIU_SECRET_KEY/)
+      assert.match(snap.message ?? '', /401/)
+    }, AK, 'sk-wrong')
   })
 })
 
 describe('config.yaml 集成：qiniu 账号', () => {
   const accounts = loadAccounts()
-  it('qiniu-main 的 collector 已指向 qiniu，且配置了每日 Token 总额', () => {
+  it('qiniu-main 的 collector=qiniu，凭据指向 QINIU_SECRET_KEY，AK 已从 params 移除（改走 env）', () => {
     const q = accounts.find((a) => a.id === 'qiniu-main')!
     assert.equal(q.collector, 'qiniu')
-    assert.equal(q.params?.['dailyTokenLimit'], 100_000_000)
-    assert.equal(q.params?.['modelFilter'], 'conatus')
+    assert.equal(q.credentialEnv, 'QINIU_SECRET_KEY')
+    assert.equal(q.params?.['accessKey'], undefined) // AK 不再入 config.yaml
   })
   it('全链路（合成 fixture 账号）：collect → period 窗口', async () => {
-    const fixtureAbs = path.join(
-      path.dirname(fileURLToPath(import.meta.url)),
-      '../fixtures/qiniu-responses.json',
-    )
+    const fixtureAbs = path.join(path.dirname(fileURLToPath(import.meta.url)), '../fixtures/qiniu-responses.json')
     const snap = await collect(
-      account({
-        fixture: fixtureAbs,
-        params: { dailyTokenLimit: 100_000_000, modelFilter: 'conatus' },
-        credentialEnv: 'QINIU_API_KEY',
-      }),
+      account({ fixture: fixtureAbs, credentialEnv: 'QINIU_SECRET_KEY' }),
     )
     assert.equal(snap.status, 'ok')
     assert.equal(snap.windows[0]?.kind, 'period')
-    assert.equal(snap.windows[0]?.usedPercent, 1.53)
+    assert.equal(snap.windows[0]?.usedPercent.toFixed(2), '8.06')
   })
 })

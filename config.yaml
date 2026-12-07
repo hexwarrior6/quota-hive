@@ -11,14 +11,13 @@ accounts:
     credentialEnv: COPILOT_TOKEN  # gho_ OAuth token，.env 里由用户自己填
     disabled: false
 
-  # 七牛云：Conatus Free 限时免费模型，每日免费 Token 额度 1 亿、零点重置。
+  # 七牛云：Conatus Free 限时免费模型，账号级每日免费 Token 额度、零点重置。
+  # 鉴权用 AK/SK 签名（永久有效，无需 PORTAL_SESSION Cookie、不会过期）。
+  # AK/SK 均放 .env：QINIU_ACCESS_KEY / QINIU_SECRET_KEY（credentialEnv 指向 SK）。
   - id: qiniu-main
     label: 七牛云 · 主账号
     collector: qiniu
-    credentialEnv: QINIU_API_KEY  # 模型调用 Key（sk- 开头）
-    params:
-      dailyTokenLimit: 100000000  # 活动每日免费额度：1 亿 token/天
-      modelFilter: conatus        # 只统计 conatus-free 的消耗
+    credentialEnv: QINIU_SECRET_KEY  # SecretKey（机密，只放 .env）
     disabled: false
 
   # 商汤日日新 Token Plan：两个积分池各带 5h+7d 窗口。

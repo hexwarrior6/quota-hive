@@ -161,11 +161,11 @@ describe('config.yaml 集成：全账号 collect 成功', () => {
     assert.equal(c.fixture, undefined)
   })
 
-  it('qiniu-main：真实模式接线（credentialEnv + dailyTokenLimit + modelFilter）', () => {
+  it('qiniu-main：真实模式接线（AK/SK 签名，AK/SK 均走 .env 环境变量）', () => {
     const q = accounts.find((a) => a.id === 'qiniu-main')!
-    assert.equal(q.credentialEnv, 'QINIU_API_KEY')
-    assert.equal(q.params?.['dailyTokenLimit'], 100_000_000)
-    assert.equal(q.params?.['modelFilter'], 'conatus')
+    assert.equal(q.collector, 'qiniu')
+    assert.equal(q.credentialEnv, 'QINIU_SECRET_KEY')
+    assert.equal(q.params?.['accessKey'], undefined) // AK 已从 config params 移除，改读 QINIU_ACCESS_KEY
     assert.equal(q.fixture, undefined) // 已切真实模式，不再带 fixture
   })
 
