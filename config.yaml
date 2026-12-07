@@ -64,3 +64,11 @@ accounts:
     collector: kiro
     credentialEnv: KIRO
     disabled: false
+
+  # OpenRouter：免费模型每日请求额度（按 UTC 日重置，北京时间 08:00）
+  # 数据来自 GET /api/v1/key 的 free_model_daily_requests（used/limit）。
+  - id: openrouter-main
+    label: OpenRouter · 主账号
+    collector: openrouter
+    credentialEnv: OPENROUTER_API_KEY
+    disabled: false

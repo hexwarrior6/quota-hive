@@ -1,0 +1,12 @@
+{
+  "id": "openrouter",
+  "name": "OpenRouter",
+  "monogram": "OR",
+  "platform": "openrouter",
+  "description": "OpenRouter 免费模型每日请求额度（GET /api/v1/key → free_model_daily_requests）",
+  "entry": "index.ts",
+  "credential": {
+    "required": true,
+    "envHint": "OPENROUTER_API_KEY（OpenRouter 控制台创建的 API Key）"
+  }
+}

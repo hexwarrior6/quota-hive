@@ -120,11 +120,12 @@ describe('collector 分发', () => {
 describe('config.yaml 集成：全账号 collect 成功', () => {
   const accounts = loadAccounts()
 
-  it('配了 7 个账号：copilot / qiniu / sensenova 双池 / tokenharbor 双账号 / kiro', () => {
-    assert.equal(accounts.length, 7)
+  it('配了 8 个账号：copilot / qiniu / sensenova 双池 / tokenharbor 双账号 / kiro / openrouter', () => {
+    assert.equal(accounts.length, 8)
     assert.deepEqual(accounts.map((a) => a.collector).sort(), [
       'copilot',
       'kiro',
+      'openrouter',
       'qiniu',
       'sensenova',
       'sensenova',
@@ -136,6 +137,7 @@ describe('config.yaml 集成：全账号 collect 成功', () => {
       [
         'copilot-main',
         'kiro-main',
+        'openrouter-main',
         'qiniu-main',
         'sensenova-lite',
         'sensenova-main',
@@ -179,6 +181,13 @@ describe('config.yaml 集成：全账号 collect 成功', () => {
       assert.equal(a.params?.['poolFilter'], pool)
       assert.equal(a.fixture, undefined) // 已切真实模式
     }
+  })
+
+  it('openrouter-main：真实模式接线（credentialEnv 指向 OPENROUTER_API_KEY，无 fixture）', () => {
+    const o = accounts.find((a) => a.id === 'openrouter-main')!
+    assert.equal(o.collector, 'openrouter')
+    assert.equal(o.credentialEnv, 'OPENROUTER_API_KEY')
+    assert.equal(o.fixture, undefined)
   })
 
   it('config 账号 id 重复 → 报错（缓存键必须唯一）', () => {
