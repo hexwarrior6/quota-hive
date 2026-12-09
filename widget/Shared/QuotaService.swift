@@ -9,7 +9,12 @@ public enum QuotaError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .invalidURL: return "服务器地址无效"
-        case .http(let code): return "请求失败（HTTP \(code)）"
+        case .http(let code):
+            switch code {
+            case 401, 403: return "Cloudflare 服务令牌无效或已过期"
+            case 404: return "服务器地址不正确（HTTP 404）"
+            default: return "请求失败（HTTP \(code)）"
+            }
         }
     }
 }

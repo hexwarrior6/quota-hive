@@ -78,9 +78,21 @@ public enum WidgetSettings {
         set { var config = loadConfig(); config.apiToken = newValue; saveConfig(config) }
     }
 
-    public static var hasConfig: Bool {
-        !serverURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    /// 配置问题描述；返回 nil 表示配置可用。
+    /// 不再只校验服务器地址：CF 服务令牌缺失时若放行，用户只会看到难懂的 HTTP 401。
+    public static var configProblem: String? {
+        if serverURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return "请打开 QuotaHive App 填写服务器地址"
+        }
+        let id = cloudflareClientID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let secret = cloudflareClientSecret.trimmingCharacters(in: .whitespacesAndNewlines)
+        if id.isEmpty || secret.isEmpty {
+            return "请打开 QuotaHive App 填写 Cloudflare 服务令牌"
+        }
+        return nil
     }
+
+    public static var hasConfig: Bool { configProblem == nil }
 
     /// 手动刷新标记：由刷新按钮置位，Provider 下次拉取时消费并清零
     public static var forceRefresh: Bool {

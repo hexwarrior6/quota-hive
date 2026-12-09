@@ -32,11 +32,7 @@ extension QuotaWindow {
 
     var resetsAtDate: Date? {
         guard let resetsAt else { return nil }
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime]
-        if let date = formatter.date(from: resetsAt) { return date }
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return formatter.date(from: resetsAt)
+        return parseISO8601(resetsAt)
     }
 }
 
@@ -91,7 +87,22 @@ struct QuotaWidgetView: View {
             .buttonStyle(.borderless)
             .foregroundStyle(paperDim)
             .help("立即刷新")
-            Text(entry.date, style: .time)
+            timestampLabel
+        }
+    }
+
+    /// 数据实际生成时间 = entry.dataDate ?? entry.date
+    private var dataTime: Date { entry.dataDate ?? entry.date }
+
+    /// 回退缓存时用危险色 + 「缓存」字样标注，避免旧数据被当成实时数据。
+    @ViewBuilder
+    private var timestampLabel: some View {
+        if entry.isStale {
+            (Text("缓存 ") + Text(dataTime, style: .time))
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(danger)
+        } else {
+            Text(dataTime, style: .time)
                 .font(.system(size: 9))
                 .foregroundStyle(paperFaint)
         }
@@ -105,7 +116,7 @@ struct QuotaWidgetView: View {
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(paperDim)
             Spacer()
-            Text(message == "未配置" ? "打开 QuotaHive App 配置服务器地址" : message)
+            Text(message)
                 .font(.system(size: 11))
                 .foregroundStyle(paperFaint)
                 .multilineTextAlignment(.center)
@@ -145,6 +156,12 @@ struct QuotaWidgetView: View {
                 }
             } else if let snapshot = criticalSnapshot {
                 balanceRow(snapshot)
+            } else if let failed = failedCount, failed > 0 {
+                // 全部账号失败时也要如实说明，不能显示成"暂无数据"
+                Text("\(failed) 个账号获取失败")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(danger)
+                    .lineLimit(2)
             } else {
                 Text("暂无账号数据")
                     .font(.system(size: 10))
@@ -158,8 +175,7 @@ struct QuotaWidgetView: View {
     private var mediumView: some View {
         VStack(alignment: .leading, spacing: 7) {
             header
-            if let snapshots = entry.response?.quotas.filter({ $0.status == "ok" || !$0.windows.isEmpty }),
-               !snapshots.isEmpty {
+            if let snapshots = entry.response?.quotas, !snapshots.isEmpty {
                 ForEach(snapshots.prefix(6)) { snapshot in
                     QuotaRow(snapshot: snapshot)
                 }
@@ -179,8 +195,7 @@ struct QuotaWidgetView: View {
     private var largeView: some View {
         VStack(alignment: .leading, spacing: 8) {
             header
-            if let snapshots = entry.response?.quotas.filter({ $0.status == "ok" || !$0.windows.isEmpty }),
-               !snapshots.isEmpty {
+            if let snapshots = entry.response?.quotas, !snapshots.isEmpty {
                 ForEach(snapshots.prefix(10)) { snapshot in
                     QuotaRow(snapshot: snapshot)
                 }
@@ -202,6 +217,12 @@ struct QuotaWidgetView: View {
         entry.response?.quotas
             .filter { $0.status == "ok" }
             .max { ($0.primaryWindow?.usedPercent ?? -1) < ($1.primaryWindow?.usedPercent ?? -1) }
+    }
+
+    /// 失败账号数；无数据时为 nil
+    private var failedCount: Int? {
+        guard let quotas = entry.response?.quotas else { return nil }
+        return quotas.filter { $0.status != "ok" }.count
     }
 
     private func remainingColor(_ window: QuotaWindow) -> Color {
@@ -253,14 +274,17 @@ struct QuotaWidgetView: View {
 private struct QuotaRow: View {
     let snapshot: QuotaSnapshot
 
+    /// 账号级失败（凭据失效、上游报错等）要在列表里显式呈现，不能静默丢掉
+    private var isError: Bool { snapshot.status != "ok" }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 Text(snapshot.label)
                     .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(paper)
+                    .foregroundStyle(isError ? paperDim : paper)
                     .lineLimit(1)
-                if let window = snapshot.primaryWindow {
+                if !isError, let window = snapshot.primaryWindow {
                     Text(window.displayName)
                         .font(.system(size: 9))
                         .foregroundStyle(paperFaint)
@@ -269,7 +293,7 @@ private struct QuotaRow: View {
                 Spacer(minLength: 4)
                 trailing
             }
-            if let window = snapshot.primaryWindow {
+            if !isError, let window = snapshot.primaryWindow {
                 bar(remaining: window.remainingPercent)
             }
         }
@@ -277,7 +301,12 @@ private struct QuotaRow: View {
 
     @ViewBuilder
     private var trailing: some View {
-        if let window = snapshot.primaryWindow {
+        if isError {
+            Text(snapshot.message ?? "获取失败")
+                .font(.system(size: 9))
+                .foregroundStyle(danger)
+                .lineLimit(1)
+        } else if let window = snapshot.primaryWindow {
             Text("\(Int(window.remainingPercent))%")
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(window.remainingPercent <= 15 ? danger : paper)

@@ -32,3 +32,19 @@ public struct QuotasResponse: Codable, Sendable {
     public var quotas: [QuotaSnapshot]
     public var generatedAt: String
 }
+
+extension QuotasResponse {
+    /// 数据实际生成时间。视图展示它而非时间线创建时刻，
+    /// 避免拉取失败回退缓存时把旧数据当新鲜数据展示。
+    public var generatedDate: Date? { parseISO8601(generatedAt) }
+}
+
+/// 解析 ISO8601 时间串；带/不带小数秒都兼容，失败返回 nil。
+public func parseISO8601(_ string: String) -> Date? {
+    guard !string.isEmpty else { return nil }
+    let formatter = ISO8601DateFormatter()
+    formatter.formatOptions = [.withInternetDateTime]
+    if let date = formatter.date(from: string) { return date }
+    formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    return formatter.date(from: string)
+}
