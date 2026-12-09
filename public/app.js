@@ -6,6 +6,7 @@ const STORAGE = {
   token: 'qh.token',
   apiBase: 'qh.apiBase',
 }
+const REQUEST_TIMEOUT_MS = 20_000
 
 const KIND_LABEL = {
   session: '会话',
@@ -36,6 +37,8 @@ const state = {
   filter: 'all',
   tokenVisible: false,
 }
+let activeLoad
+let activeTest
 
 const els = {
   content: document.getElementById('content'),
@@ -86,14 +89,76 @@ function icon(name, size = 16) {
   return wrap
 }
 
-function apiUrl(path) {
-  return state.apiBase ? state.apiBase + path : path
+class QuotaRequestError extends Error {
+  constructor(status) {
+    super(status === 401 ? '令牌无效（401）' : `服务返回 HTTP ${status}`)
+    this.status = status
+  }
 }
 
-function headers() {
-  const h = { Accept: 'application/json' }
-  if (state.token) h.Authorization = `Bearer ${state.token}`
-  return h
+function validDate(value) {
+  return typeof value === 'string' && Number.isFinite(Date.parse(value))
+}
+
+function optionalText(value) {
+  return value == null || typeof value === 'string'
+}
+
+function validSnapshot(quota) {
+  return quota &&
+    typeof quota.id === 'string' &&
+    typeof quota.label === 'string' &&
+    typeof quota.platform === 'string' &&
+    optionalText(quota.platformName) && optionalText(quota.monogram) && optionalText(quota.message) &&
+    (quota.status === 'ok' || quota.status === 'error') &&
+    validDate(quota.checkedAt) &&
+    Array.isArray(quota.windows) &&
+    quota.windows.every((window) => window &&
+      typeof window.kind === 'string' &&
+      optionalText(window.label) &&
+      (window.resetsAt == null || validDate(window.resetsAt)) &&
+      (window.periodMs == null || Number.isFinite(window.periodMs)) &&
+      Number.isFinite(window.usedPercent) &&
+      window.usedPercent >= 0 && window.usedPercent <= 100) &&
+    (quota.balance == null || (
+      Number.isFinite(quota.balance.value) && typeof quota.balance.currency === 'string'
+    ))
+}
+
+async function fetchQuotas({ base, token, refresh = false, controller }) {
+  const headers = { Accept: 'application/json' }
+  if (token) headers.Authorization = `Bearer ${token}`
+  let signal = controller.signal
+  let timer
+  if (typeof AbortSignal.any === 'function' && typeof AbortSignal.timeout === 'function') {
+    signal = AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)])
+  } else {
+    timer = setTimeout(() => {
+      controller.abort(new DOMException('请求超时', 'TimeoutError'))
+    }, REQUEST_TIMEOUT_MS)
+  }
+  try {
+    const response = await fetch(`${base}/api/quotas${refresh ? '?refresh=1' : ''}`, {
+      headers,
+      cache: 'no-store',
+      signal,
+    })
+    if (!response.ok) throw new QuotaRequestError(response.status)
+    const data = await response.json()
+    if (!validDate(data?.generatedAt) || !Array.isArray(data.quotas) || !data.quotas.every(validSnapshot)) {
+      throw new Error('服务返回的额度数据格式不正确')
+    }
+    return data
+  } catch (error) {
+    if (error instanceof SyntaxError) throw new Error('服务未返回有效的额度 JSON', { cause: error })
+    throw error
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+function requestErrorMessage(error) {
+  return error?.name === 'TimeoutError' ? '连接超时，请重试' : error?.message || '无法连接'
 }
 
 function pad2(n) {
@@ -137,7 +202,7 @@ function formatAgo(iso) {
 /* ---------------- rendering ---------------- */
 
 function renderWindow(w) {
-  const used = Math.max(0, Math.min(100, Number(w.usedPercent) || 0))
+  const used = w.usedPercent
   const remaining = 100 - used
 
   const pace = pacePercent(w)
@@ -352,7 +417,7 @@ function updateFoot() {
   const parts = []
   if (state.data?.generatedAt) parts.push(`更新于 ${formatAgo(state.data.generatedAt)}`)
   parts.push('每 5 分钟自动刷新')
-  if (state.error) parts.push('刷新失败 · 显示上次结果')
+  if (state.error && state.data) parts.push('刷新失败 · 显示上次结果')
   els.foot.textContent = parts.join(' · ')
 }
 
@@ -434,36 +499,39 @@ function render() {
 
 /* ---------------- data ---------------- */
 
-async function load({ refresh }) {
-  if (state.loading) return
+async function load({ refresh, replace = false }) {
+  if (activeLoad && !replace) return
+  activeLoad?.abort()
+  const controller = new AbortController()
+  activeLoad = controller
   state.loading = true
   state.error = null
   els.refreshBtn.classList.add('is-spinning')
   if (!state.data) render()
 
   try {
-    const res = await fetch(apiUrl(`/api/quotas${refresh ? '?refresh=1' : ''}`), {
-      headers: headers(),
-      cache: 'no-store',
+    const data = await fetchQuotas({
+      base: state.apiBase, token: state.token, refresh, controller,
     })
-
-    if (res.status === 401) {
-      state.unauthorized = true
-      state.data = null
-      render()
-      return
-    }
-
-    if (!res.ok) throw new Error(`服务返回 HTTP ${res.status}`)
-
-    state.data = await res.json()
+    if (activeLoad !== controller) return
+    state.data = data
     state.unauthorized = false
   } catch (err) {
-    state.error = err instanceof Error ? err.message : String(err)
+    if (activeLoad !== controller) return
+    if (err instanceof QuotaRequestError && err.status === 401) {
+      state.unauthorized = true
+      state.data = null
+    } else {
+      state.unauthorized = false
+      state.error = requestErrorMessage(err)
+    }
   } finally {
-    state.loading = false
-    els.refreshBtn.classList.remove('is-spinning')
-    render()
+    if (activeLoad === controller) {
+      activeLoad = undefined
+      state.loading = false
+      els.refreshBtn.classList.remove('is-spinning')
+      render()
+    }
   }
 }
 
@@ -485,40 +553,34 @@ async function testConnection() {
   const base = els.apiBaseInput.value.trim().replace(/\/+$/, '')
   const token = els.tokenInput.value.trim()
 
-  setTest('测试中…', '')
+  activeTest?.abort()
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), 10000)
+  activeTest = controller
+  setTest('测试中…', '')
 
   try {
-    const res = await fetch(`${base}/api/quotas`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-      signal: controller.signal,
-      cache: 'no-store',
-    })
-
-    if (res.status === 401) {
-      setTest('令牌无效（401）', 'bad')
-      return
+    const data = await fetchQuotas({ base, token, controller })
+    if (activeTest === controller) {
+      setTest(`连接成功 · ${data.quotas.length} 个账号`, 'ok')
     }
-    if (!res.ok) {
-      setTest(`服务返回 HTTP ${res.status}`, 'bad')
-      return
-    }
-
-    const json = await res.json()
-    setTest(`连接成功 · ${json.quotas?.length ?? 0} 个账号`, 'ok')
   } catch (err) {
-    setTest(err?.name === 'AbortError' ? '连接超时' : '无法连接', 'bad')
+    if (activeTest === controller) setTest(requestErrorMessage(err), 'bad')
   } finally {
-    clearTimeout(timer)
+    if (activeTest === controller) activeTest = undefined
   }
+}
+
+function clearConnectionTest() {
+  activeTest?.abort()
+  activeTest = undefined
+  setTest('', '')
 }
 
 function openSettings() {
   els.apiBaseInput.value = state.apiBase
   els.tokenInput.value = state.token
   setEye(false)
-  setTest('', '')
+  clearConnectionTest()
   if (typeof els.dialog.showModal === 'function') els.dialog.showModal()
   else els.dialog.setAttribute('open', '')
 }
@@ -540,9 +602,11 @@ els.form.addEventListener('submit', (event) => {
   state.unauthorized = false
   state.data = null
   els.dialog.close()
-  load({ refresh: false })
+  load({ refresh: false, replace: true })
 })
 
+els.dialog.addEventListener('close', clearConnectionTest)
+els.form.addEventListener('input', clearConnectionTest)
 els.cancelSettings.addEventListener('click', () => els.dialog.close())
 els.settingsBtn.addEventListener('click', openSettings)
 els.refreshBtn.addEventListener('click', () => load({ refresh: true }))

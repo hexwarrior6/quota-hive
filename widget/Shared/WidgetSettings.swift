@@ -1,112 +1,128 @@
-// 宿主 App 与 Widget 扩展共享的配置与缓存。
-// 约束：Widget 扩展被 App Sandbox 限制，只能读写自己容器内的文件；
-// 宿主 App 不开沙箱，可以直接写扩展容器的绝对路径。
-// 两边约定同一份 JSON：容器目录下的 config.json（配置）与 cache.json（兜底缓存）。
-
+// 宿主 App 与 Widget 扩展通过扩展容器共享配置与缓存。
+import CryptoKit
 import Foundation
 
 public enum WidgetSettings {
-    public static let extensionBundleID = "com.hex6.quotahive.widget"
+    private static let extensionBundleID = "com.hex6.quotahive.widget"
 
-    private struct Config: Codable {
-        // 全部可选：容器里可能出现缺字段的旧/手写 config.json，解码不应失败
+    public struct Configuration: Codable, Equatable {
+        // 可选字段兼容已有配置，包括只保存了部分字段的版本。
         var serverURL: String?
-        var apiToken: String?  // 向后兼容：老配置可能仍有这个字段（现已不用）
-        var forceRefresh: Bool?
         var cloudflareClientID: String?
         var cloudflareClientSecret: String?
+        fileprivate var revision: UUID?
+
+        init(serverURL: String? = nil, cloudflareClientID: String? = nil, cloudflareClientSecret: String? = nil) {
+            self.serverURL = serverURL?.trimmingCharacters(in: .whitespacesAndNewlines)
+            self.cloudflareClientID = cloudflareClientID?.trimmingCharacters(in: .whitespacesAndNewlines)
+            self.cloudflareClientSecret = cloudflareClientSecret?.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+
+        var endpoint: URL? {
+            guard let address = serverURL?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  let url = URL(string: address),
+                  let scheme = url.scheme?.lowercased(), ["https", "http"].contains(scheme),
+                  let host = url.host, !host.isEmpty,
+                  url.user == nil, url.password == nil, url.query == nil, url.fragment == nil else {
+                return nil
+            }
+            return url
+        }
+
+        func validate() throws {
+            guard endpoint != nil else { throw QuotaError.invalidURL }
+            guard let id = cloudflareClientID?.trimmingCharacters(in: .whitespacesAndNewlines), !id.isEmpty,
+                  let secret = cloudflareClientSecret?.trimmingCharacters(in: .whitespacesAndNewlines), !secret.isEmpty else {
+                throw QuotaError.missingCredentials
+            }
+        }
+
+        fileprivate func hasSameConnection(as other: Self) -> Bool {
+            serverURL == other.serverURL &&
+                cloudflareClientID == other.cloudflareClientID &&
+                cloudflareClientSecret == other.cloudflareClientSecret
+        }
+
+        fileprivate var cacheKey: String? {
+            // 旧版配置没有 revision，也能按连接隔离缓存。
+            let fields = [revision?.uuidString, serverURL, cloudflareClientID, cloudflareClientSecret]
+            guard let data = try? JSONEncoder().encode(fields) else { return nil }
+            let digest = SHA256.hash(data: data)
+            return digest.map { String(format: "%02x", $0) }.joined()
+        }
     }
 
-    // Cloudflare Access 服务令牌（方案 B：API 侧用 CF 头鉴权）
-    public static var cloudflareClientID: String {
-        get { loadConfig().cloudflareClientID ?? "" }
-        set { var config = loadConfig(); config.cloudflareClientID = newValue; saveConfig(config) }
-    }
-
-    public static var cloudflareClientSecret: String {
-        get { loadConfig().cloudflareClientSecret ?? "" }
-        set { var config = loadConfig(); config.cloudflareClientSecret = newValue; saveConfig(config) }
-    }
-
-    /// 是否运行在 Widget 扩展进程内
-    private static var isExtension: Bool {
+    private static var containerDir: URL {
+        let home = URL(fileURLWithPath: NSHomeDirectory())
         #if QUOTAHIVE_EXTENSION
-        return true
+        return home
         #else
-        return false
+        return home.appendingPathComponent("Library/Containers/\(extensionBundleID)/Data")
         #endif
     }
 
-    /// 扩展容器根目录（沙箱内 NSHomeDirectory() 即容器 Data）；
-    /// 宿主 App 拼出扩展容器的绝对路径。
-    private static var containerDir: URL {
-        let home = URL(fileURLWithPath: NSHomeDirectory())
-        if isExtension {
-            return home
-        }
-        return home.appendingPathComponent("Library/Containers/\(extensionBundleID)/Data")
-    }
-
     private static var configURL: URL { containerDir.appendingPathComponent("config.json") }
-    private static var cacheURL: URL { containerDir.appendingPathComponent("cache.json") }
+    private static var refreshURL: URL { containerDir.appendingPathComponent("refresh-request") }
 
-    private static func loadConfig() -> Config {
-        guard let data = try? Data(contentsOf: configURL) else { return Config() }
-        return (try? JSONDecoder().decode(Config.self, from: data)) ?? Config()
-    }
-
-    private static func saveConfig(_ config: Config) {
+    public static func loadConfiguration() throws -> Configuration {
         do {
-            try FileManager.default.createDirectory(at: containerDir, withIntermediateDirectories: true)
-            let data = try JSONEncoder().encode(config)
-            try data.write(to: configURL, options: .atomic)
+            let data = try Data(contentsOf: configURL)
+            return try JSONDecoder().decode(Configuration.self, from: data)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return Configuration()
+        }
+    }
+
+    public static func saveConfiguration(_ configuration: Configuration) throws {
+        try configuration.validate()
+        let previous = try? loadConfiguration()
+        var saved = configuration
+        if let previous, previous.hasSameConnection(as: saved), let revision = previous.revision {
+            saved.revision = revision
+        } else {
+            saved.revision = UUID()
+        }
+        try write(try JSONEncoder().encode(saved), to: configURL)
+        if let previous, previous.cacheKey != saved.cacheKey, let oldCache = cacheURL(for: previous) {
+            try? FileManager.default.removeItem(at: oldCache)
+        }
+    }
+
+    // 刷新标记独立于配置文件。读取消费时不会覆盖宿主刚保存的配置。
+    static func requestRefresh() throws {
+        try write(Data(), to: refreshURL)
+    }
+
+    static func consumeRefreshRequest() -> Bool {
+        do {
+            try FileManager.default.removeItem(at: refreshURL)
+            return true
         } catch {
-            NSLog("QuotaHive: 写入配置失败 \(error.localizedDescription)")
+            return false
         }
     }
 
-    /// QuotaHive 服务根地址，例如 https://your-host.example.com
-    public static var serverURL: String {
-        get { loadConfig().serverURL ?? "" }
-        set { var config = loadConfig(); config.serverURL = newValue; saveConfig(config) }
+    private static func cacheURL(for configuration: Configuration) -> URL? {
+        configuration.cacheKey.map { containerDir.appendingPathComponent("cache-\($0).json") }
     }
 
-    /// 已废弃：生产 API 改用 Cloudflare Access 服务令牌鉴权，无需 Bearer token。
-    /// 保留 setter 仅为兼容旧配置写入。
-    public static var apiToken: String {
-        get { loadConfig().apiToken ?? "" }
-        set { var config = loadConfig(); config.apiToken = newValue; saveConfig(config) }
+    static func cachedData(for configuration: Configuration) -> Data? {
+        guard let url = cacheURL(for: configuration) else { return nil }
+        return try? Data(contentsOf: url)
     }
 
-    /// 配置问题描述；返回 nil 表示配置可用。
-    /// 不再只校验服务器地址：CF 服务令牌缺失时若放行，用户只会看到难懂的 HTTP 401。
-    public static var configProblem: String? {
-        if serverURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return "请打开 QuotaHive App 填写服务器地址"
+    static func cache(_ data: Data, for configuration: Configuration) {
+        guard let current = try? loadConfiguration(), current.cacheKey == configuration.cacheKey,
+              let url = cacheURL(for: configuration) else { return }
+        do {
+            try write(data, to: url)
+        } catch {
+            NSLog("QuotaHive: 写入额度缓存失败")
         }
-        let id = cloudflareClientID.trimmingCharacters(in: .whitespacesAndNewlines)
-        let secret = cloudflareClientSecret.trimmingCharacters(in: .whitespacesAndNewlines)
-        if id.isEmpty || secret.isEmpty {
-            return "请打开 QuotaHive App 填写 Cloudflare 服务令牌"
-        }
-        return nil
     }
 
-    public static var hasConfig: Bool { configProblem == nil }
-
-    /// 手动刷新标记：由刷新按钮置位，Provider 下次拉取时消费并清零
-    public static var forceRefresh: Bool {
-        get { loadConfig().forceRefresh ?? false }
-        set { var config = loadConfig(); config.forceRefresh = newValue; saveConfig(config) }
-    }
-
-    /// 最近一次成功拉取的原始 JSON，作为兜底展示
-    public static var cachedData: Data? {
-        get { try? Data(contentsOf: cacheURL) }
-        set {
-            guard let data = newValue else { return }
-            try? FileManager.default.createDirectory(at: containerDir, withIntermediateDirectories: true)
-            try? data.write(to: cacheURL, options: .atomic)
-        }
+    private static func write(_ data: Data, to url: URL) throws {
+        try FileManager.default.createDirectory(at: containerDir, withIntermediateDirectories: true)
+        try data.write(to: url, options: .atomic)
     }
 }

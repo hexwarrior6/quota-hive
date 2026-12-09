@@ -8,7 +8,7 @@ struct RefreshQuotaIntent: AppIntent {
     static var description = IntentDescription("立即重新拉取所有账号额度")
 
     func perform() async throws -> some IntentResult {
-        WidgetSettings.forceRefresh = true
+        try WidgetSettings.requestRefresh()
         WidgetCenter.shared.reloadTimelines(ofKind: "QuotaHiveQuotaWidget")
         return .result()
     }

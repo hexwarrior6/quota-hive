@@ -34,9 +34,17 @@ public struct QuotasResponse: Codable, Sendable {
 }
 
 extension QuotasResponse {
-    /// 数据实际生成时间。视图展示它而非时间线创建时刻，
-    /// 避免拉取失败回退缓存时把旧数据当新鲜数据展示。
-    public var generatedDate: Date? { parseISO8601(generatedAt) }
+    /// 列表使用最早的账号采集时间，缓存命中时该时间不变。
+    var checkedDate: Date? { quotas.compactMap { parseISO8601($0.checkedAt) }.min() }
+
+    var isValid: Bool {
+        guard parseISO8601(generatedAt) != nil else { return false }
+        return quotas.allSatisfy { quota in
+            (quota.status == "ok" || quota.status == "error") &&
+                parseISO8601(quota.checkedAt) != nil &&
+                quota.windows.allSatisfy { (0...100).contains($0.usedPercent) }
+        }
+    }
 }
 
 /// 解析 ISO8601 时间串；带/不带小数秒都兼容，失败返回 nil。

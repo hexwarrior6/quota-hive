@@ -40,8 +40,7 @@ function pickPool(pools: Pool[], poolFilter: string | undefined): Pool | undefin
   return (
     pools.find((p) => String(p.pool_type ?? '').toLowerCase().includes(f)) ??
     pools.find((p) => String(p.id ?? '').toLowerCase().includes(f)) ??
-    pools.find((p) => String(p.name ?? '').toLowerCase().includes(f)) ??
-    pools[0]
+    pools.find((p) => String(p.name ?? '').toLowerCase().includes(f))
   )
 }
 
@@ -75,6 +74,7 @@ export function parseSenseNovaPools(
     throw new Error('pool-usage 响应缺少 pools 数组（响应结构可能已变化）')
   }
   const pool = pickPool(pools, opts.poolFilter)
+  if (!pool) throw new Error(`商汤响应中找不到指定的积分池 "${opts.poolFilter}"`)
   const windows = [
     windowFrom(pool?.window_5h, 'session', '5小时额度', 5 * 3_600_000),
     windowFrom(pool?.window_7d, 'weekly', '周额度', 7 * 86_400_000),

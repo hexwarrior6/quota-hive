@@ -1,8 +1,9 @@
 // 只缓存应用外壳；/api/* 永远走网络，避免把额度数据缓存成过期值。
 // 版本号与 index.html 的 ?v= 保持同步：版本号 = 新 URL，
 // 新 cache 名让旧缓存整体失效，SHELL 预缓存带版本 URL 保证离线可用。
-const V = '10'
-const CACHE = `quota-hive-shell-v${V}`
+const V = '11'
+const CACHE_PREFIX = 'quota-hive-shell-v'
+const CACHE = `${CACHE_PREFIX}${V}`
 const SHELL = [
   '/',
   '/index.html',
@@ -20,7 +21,12 @@ const SHELL = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting()),
+    caches.open(CACHE)
+      .then((cache) => cache.addAll(SHELL.map((url) => new Request(url, {
+        cache: 'reload',
+        redirect: 'error',
+      }))))
+      .then(() => self.skipWaiting()),
   )
 })
 
@@ -28,7 +34,9 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys
+        .filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE)
+        .map((key) => caches.delete(key))))
       .then(() => self.clients.claim()),
   )
 })
@@ -43,21 +51,18 @@ self.addEventListener('fetch', (event) => {
   // 导航请求：网络优先，离线回退到缓存的 index.html
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request).catch(() => caches.match('/index.html').then((r) => r || Response.error())),
+      fetch(request).catch(async () => {
+        const cache = await caches.open(CACHE)
+        return (await cache.match('/index.html')) || Response.error()
+      }),
     )
     return
   }
 
-  // 静态资源：缓存优先，回退网络并写入缓存
-  event.respondWith(
-    caches.match(request).then(
-      (cached) =>
-        cached ||
-        fetch(request).then((res) => {
-          const copy = res.clone()
-          caches.open(CACHE).then((cache) => cache.put(request, copy)).catch(() => {})
-          return res
-        }),
-    ),
-  )
+  // 只使用安装时验证成功的外壳。运行时失败的响应不会进入缓存。
+  if (!SHELL.includes(url.pathname + url.search)) return
+  event.respondWith((async () => {
+    const cache = await caches.open(CACHE)
+    return (await cache.match(request)) || fetch(request)
+  })())
 })

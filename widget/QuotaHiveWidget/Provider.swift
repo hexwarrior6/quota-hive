@@ -7,7 +7,7 @@ struct QuotaEntry: TimelineEntry {
     let date: Date
     let response: QuotasResponse?
     let error: String?
-    /// 数据实际生成时间（来自响应的 generatedAt）；nil = 无数据
+    /// 本批账号中最早的采集时间；nil 表示无账号数据。
     let dataDate: Date?
     /// true = 本次拉取失败，展示的是缓存的旧数据
     let isStale: Bool
@@ -41,11 +41,10 @@ struct Provider: TimelineProvider {
     func getTimeline(in context: Context, completion: @escaping (Timeline<QuotaEntry>) -> Void) {
         Task {
             // 消费刷新按钮置位的强制刷新标记
-            let force = WidgetSettings.forceRefresh
-            if force { WidgetSettings.forceRefresh = false }
+            let force = WidgetSettings.consumeRefreshRequest()
             let entry = await load(force: force)
             // 拉取失败（展示缓存）时缩短重试间隔，尽快自动恢复
-            let interval = entry.isStale ? 5.0 : 15.0
+            let interval = entry.error == nil ? 15.0 : 5.0
             let next = Calendar.current.date(byAdding: .minute, value: Int(interval), to: entry.date)
                 ?? entry.date.addingTimeInterval(interval * 60)
             completion(Timeline(entries: [entry], policy: .after(next)))
@@ -53,27 +52,32 @@ struct Provider: TimelineProvider {
     }
 
     private func load(force: Bool) async -> QuotaEntry {
-        if let problem = WidgetSettings.configProblem {
-            return QuotaEntry(date: .now, response: nil, error: problem, dataDate: nil, isStale: false)
-        }
+        let configuration: WidgetSettings.Configuration
         do {
-            let response = try await QuotaService().fetch(refresh: force)
-            return QuotaEntry(
+            configuration = try WidgetSettings.loadConfiguration()
+            try configuration.validate()
+        } catch {
+            return QuotaEntry(date: .now, response: nil, error: error.localizedDescription, dataDate: nil, isStale: false)
+        }
+
+        let result: QuotaEntry
+        do {
+            let response = try await QuotaService().fetch(configuration: configuration, refresh: force, cacheResult: true)
+            result = QuotaEntry(
                 date: .now, response: response, error: nil,
-                dataDate: response.generatedDate ?? .now, isStale: false
+                dataDate: response.checkedDate, isStale: false
             )
         } catch {
-            // 回退缓存时必须标记 isStale，否则旧数据会被当成当前数据展示
-            if let cached = QuotaService.cached() {
-                return QuotaEntry(
-                    date: .now, response: cached, error: nil,
-                    dataDate: cached.generatedDate, isStale: true
-                )
-            }
-            return QuotaEntry(
-                date: .now, response: nil, error: error.localizedDescription,
-                dataDate: nil, isStale: false
+            let cached = QuotaService.cached(for: configuration)
+            result = QuotaEntry(
+                date: .now, response: cached, error: error.localizedDescription,
+                dataDate: cached?.checkedDate, isStale: cached != nil
             )
         }
+
+        guard (try? WidgetSettings.loadConfiguration()) == configuration else {
+            return QuotaEntry(date: .now, response: nil, error: "连接设置已更新，请刷新", dataDate: nil, isStale: false)
+        }
+        return result
     }
 }

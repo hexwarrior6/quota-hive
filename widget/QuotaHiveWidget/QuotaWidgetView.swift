@@ -56,12 +56,12 @@ struct QuotaWidgetView: View {
     }
 
     private var webURL: URL? {
-        URL(string: WidgetSettings.serverURL)
+        (try? WidgetSettings.loadConfiguration())?.endpoint
     }
 
     @ViewBuilder
     private var content: some View {
-        if let error = entry.error {
+        if let error = entry.error, entry.response == nil {
             errorView(error)
         } else {
             switch family {
@@ -91,30 +91,25 @@ struct QuotaWidgetView: View {
         }
     }
 
-    /// 数据实际生成时间 = entry.dataDate ?? entry.date
-    private var dataTime: Date { entry.dataDate ?? entry.date }
-
-    /// 回退缓存时用危险色 + 「缓存」字样标注，避免旧数据被当成实时数据。
-    @ViewBuilder
     private var timestampLabel: some View {
-        if entry.isStale {
-            (Text("缓存 ") + Text(dataTime, style: .time))
-                .font(.system(size: 9, weight: .semibold))
-                .foregroundStyle(danger)
-        } else {
-            Text(dataTime, style: .time)
-                .font(.system(size: 9))
-                .foregroundStyle(paperFaint)
+        HStack(spacing: 2) {
+            if entry.isStale {
+                Text("缓存")
+            }
+            if let dataDate = entry.dataDate {
+                Text(dataDate, style: .time)
+            }
         }
+        .font(.system(size: 9, weight: entry.isStale ? .semibold : .regular))
+        .foregroundStyle(entry.isStale ? danger : paperFaint)
+        .help(entry.error ?? entry.dataDate.map { "最早采集于 \($0.formatted())" } ?? "")
     }
 
     // MARK: 错误 / 未配置
 
     private func errorView(_ message: String) -> some View {
         VStack(spacing: 6) {
-            Text("QuotaHive")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(paperDim)
+            header
             Spacer()
             Text(message)
                 .font(.system(size: 11))

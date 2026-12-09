@@ -100,8 +100,12 @@ export function createApp(deps: AppDeps) {
 
   app.post('/api/reload', async (c) => {
     if (deps.onReload) {
-      const summary = await deps.onReload()
-      return c.json({ ok: true, ...summary })
+      try {
+        const summary = await deps.onReload()
+        return c.json({ ok: true, ...summary })
+      } catch {
+        return c.json({ ok: false, error: '配置或插件重载失败，继续使用上一版配置' }, 503)
+      }
     }
     return c.json({ ok: true, accounts: readAccounts().length, providers: readProviders().length })
   })
@@ -157,17 +161,21 @@ async function main(): Promise<void> {
   }
 
   const configPath = resolveConfigPath(process.env['CONFIG_PATH'])
-  const registry = await createPluginRegistry()
+  let registry = await createPluginRegistry()
   let accounts = loadAccounts(configPath, { registry })
-  let lastConfigMtime = configMtime(configPath)
-  let lastPluginsSig = registry.dirsSignature()
+  const readInputs = () => JSON.stringify([configMtime(configPath), registry.dirsSignature()])
+  let appliedInputs = readInputs()
+  let failedInputs: string | undefined
 
   const fixturePath = process.env.FIXTURE_SNAPSHOT
   const fixture = fixturePath
     ? (JSON.parse(readFileSync(fixturePath, 'utf8')) as QuotaSnapshot)
     : null
 
-  const quotaCache = createQuotaCache((account) => registry.collect(account), {
+  const quotaCache = createQuotaCache((account, signal) => registry.collect(account, (input, init) => {
+    const callerSignal = init?.signal ?? (input instanceof Request ? input.signal : undefined)
+    return fetch(input, { ...init, signal: callerSignal ? AbortSignal.any([signal, callerSignal]) : signal })
+  }), {
     onHit: (key, ageMs) => console.log(`  ↳ cache hit ${key}（${Math.round(ageMs / 1000)}s 前采集）`),
   })
 
@@ -175,10 +183,19 @@ async function main(): Promise<void> {
   const reloadAll = async (): Promise<{ accounts: number; providers: number }> => {
     if (reloadInflight) return reloadInflight
     reloadInflight = (async () => {
-      await registry.reload()
-      accounts = loadAccounts(configPath, { registry })
-      lastConfigMtime = configMtime(configPath)
-      lastPluginsSig = registry.dirsSignature()
+      const inputs = readInputs()
+      try {
+        const nextRegistry = await createPluginRegistry()
+        const nextAccounts = loadAccounts(configPath, { registry: nextRegistry })
+        if (inputs !== readInputs()) throw new Error('重载期间配置或插件发生变化')
+        registry = nextRegistry
+        accounts = nextAccounts
+      } catch (err) {
+        failedInputs = inputs
+        throw err
+      }
+      appliedInputs = inputs
+      failedInputs = undefined
       quotaCache.clear()
       console.log(`↻ 热重载完成：插件 ${registry.list().length} 个，账号 ${accounts.length} 个`)
       return { accounts: accounts.length, providers: registry.list().length }
@@ -189,10 +206,13 @@ async function main(): Promise<void> {
   }
 
   const syncIfChanged = async (): Promise<void> => {
-    const curConfig = configMtime(configPath)
-    const curSig = registry.dirsSignature()
-    if (curConfig !== lastConfigMtime || curSig !== lastPluginsSig) {
-      await reloadAll()
+    try {
+      const inputs = readInputs()
+      if (inputs !== appliedInputs && inputs !== failedInputs) {
+        await reloadAll()
+      }
+    } catch (err) {
+      console.warn('QuotaHive 热重载失败，继续使用上一版配置', err)
     }
   }
 
@@ -213,7 +233,14 @@ async function main(): Promise<void> {
     providers: () => registry.list(),
     resolveSnapshot,
     beforeApiRequest: syncIfChanged,
-    onReload: reloadAll,
+    onReload: async () => {
+      try {
+        return await reloadAll()
+      } catch (err) {
+        console.warn('QuotaHive 手动重载失败，继续使用上一版配置', err)
+        throw err
+      }
+    },
     apiToken,
     logRequests: true,
   })

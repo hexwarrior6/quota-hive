@@ -1,4 +1,4 @@
-// 一屏配置页：填服务器地址与可选 token，保存后通知所有小组件重新拉取。
+// 一屏配置页：测试表单输入，保存后通知小组件重新拉取。
 
 import SwiftUI
 import WidgetKit
@@ -9,10 +9,22 @@ struct ContentView: View {
         var isError: Bool
     }
 
-    @State private var serverURL = WidgetSettings.serverURL
-    @State private var cfClientID = WidgetSettings.cloudflareClientID
-    @State private var cfClientSecret = WidgetSettings.cloudflareClientSecret
+    @State private var serverURL: String
+    @State private var cfClientID: String
+    @State private var cfClientSecret: String
     @State private var status: Status?
+    @State private var testTask: Task<Void, Never>?
+
+    init() {
+        let configuration = try? WidgetSettings.loadConfiguration()
+        _serverURL = State(initialValue: configuration?.serverURL ?? "")
+        _cfClientID = State(initialValue: configuration?.cloudflareClientID ?? "")
+        _cfClientSecret = State(initialValue: configuration?.cloudflareClientSecret ?? "")
+    }
+
+    private var draft: WidgetSettings.Configuration {
+        .init(serverURL: serverURL, cloudflareClientID: cfClientID, cloudflareClientSecret: cfClientSecret)
+    }
 
     var body: some View {
         Form {
@@ -31,10 +43,12 @@ struct ContentView: View {
 
                 HStack(spacing: 12) {
                     Button("保存") { save() }
-                    Button("测试连接") {
-                        Task { await testConnection() }
-                    }
-                    if let status {
+                    Button("测试连接", action: testConnection)
+                        .disabled(testTask != nil)
+                    if testTask != nil {
+                        Text("测试中…")
+                            .font(.caption)
+                    } else if let status {
                         Text(status.message)
                             .font(.caption)
                             .foregroundStyle(status.isError ? .red : .green)
@@ -54,26 +68,42 @@ struct ContentView: View {
         .formStyle(.grouped)
         .padding()
         .navigationTitle("QuotaHive 设置")
+        .onChange(of: draft) {
+            cancelTest()
+            status = nil
+        }
+        .onDisappear(perform: cancelTest)
     }
 
     private func save() {
-        WidgetSettings.serverURL = serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        WidgetSettings.cloudflareClientID = cfClientID.trimmingCharacters(in: .whitespacesAndNewlines)
-        WidgetSettings.cloudflareClientSecret = cfClientSecret.trimmingCharacters(in: .whitespacesAndNewlines)
-        WidgetCenter.shared.reloadAllTimelines()
-        status = Status(message: "已保存，小组件将重新拉取", isError: false)
+        cancelTest()
+        do {
+            try WidgetSettings.saveConfiguration(draft)
+            WidgetCenter.shared.reloadAllTimelines()
+            status = Status(message: "已保存，小组件将重新拉取", isError: false)
+        } catch {
+            status = Status(message: "保存失败。\(error.localizedDescription)", isError: true)
+        }
     }
 
-    private func testConnection() async {
-        // 先按当前输入即时保存，便于直接验证
-        WidgetSettings.serverURL = serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        WidgetSettings.cloudflareClientID = cfClientID.trimmingCharacters(in: .whitespacesAndNewlines)
-        WidgetSettings.cloudflareClientSecret = cfClientSecret.trimmingCharacters(in: .whitespacesAndNewlines)
-        do {
-            let response = try await QuotaService().fetch(refresh: true)
-            status = Status(message: "连接成功：\(response.quotas.count) 个账号", isError: false)
-        } catch {
-            status = Status(message: error.localizedDescription, isError: true)
+    private func testConnection() {
+        let configuration = draft
+        testTask = Task {
+            let result: Status
+            do {
+                let response = try await QuotaService().fetch(configuration: configuration)
+                result = Status(message: "连接成功 · \(response.quotas.count) 个账号", isError: false)
+            } catch {
+                result = Status(message: error.localizedDescription, isError: true)
+            }
+            guard !Task.isCancelled else { return }
+            status = result
+            testTask = nil
         }
+    }
+
+    private func cancelTest() {
+        testTask?.cancel()
+        testTask = nil
     }
 }

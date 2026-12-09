@@ -87,9 +87,10 @@ export function parseKiroUsage(
   // 1) 套餐 CREDIT 额度
   for (const entry of list) {
     if (String(entry.resourceType ?? '').toUpperCase() !== 'CREDIT') continue
-    const used = firstNum(entry.currentUsageWithPrecision, entry.currentUsage) ?? 0
+    const used = firstNum(entry.currentUsageWithPrecision, entry.currentUsage)
     const limit = firstNum(entry.usageLimitWithPrecision, entry.usageLimit)
     if (limit === undefined || limit <= 0) continue
+    if (used === undefined || used < 0) throw new Error('Kiro 套餐额度缺少有效使用量')
     const reset = epochToIso(entry.nextDateReset) ?? epochToIso(body?.nextDateReset)
     windows.push({
       kind: 'monthly',
@@ -107,9 +108,10 @@ export function parseKiroUsage(
   for (const entry of list) {
     for (const b of entry.bonuses ?? []) {
       if (String(b.status ?? '').toUpperCase() !== 'ACTIVE') continue
-      const used = firstNum(b.currentUsage) ?? 0
+      const used = firstNum(b.currentUsage)
       const limit = firstNum(b.usageLimit)
       if (limit === undefined || limit <= 0) continue
+      if (used === undefined || used < 0) throw new Error('Kiro 活动赠送额度缺少有效使用量')
       const name = String(b.displayName ?? b.bonusCode ?? '活动赠送')
       const expires = epochToIso(b.expiresAt)
       bonusWindows.push({

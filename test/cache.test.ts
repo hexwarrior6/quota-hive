@@ -88,6 +88,20 @@ describe('quota cache：single-flight（并发请求合并）', () => {
     await Promise.all([cache.get(acc('a')), cache.get(acc('b')), cache.get(acc('c'))])
     assert.equal(calls, 3)
   })
+
+  it('clear 后同账号重新采集，晚到的旧结果不会回填', async () => {
+    let finishOld!: (value: QuotaSnapshot) => void
+    const old = new Promise<QuotaSnapshot>((resolve) => { finishOld = resolve })
+    const cache = createQuotaCache((account) =>
+      account.label === 'old' ? old : Promise.resolve(okSnap('new')),
+    )
+    const previousRequest = cache.get({ ...acc('a'), label: 'old' })
+    cache.clear()
+    assert.equal((await cache.get(acc('a'))).id, 'new')
+    finishOld(okSnap('old'))
+    assert.equal((await previousRequest).id, 'old')
+    assert.equal((await cache.get(acc('a'))).id, 'new')
+  })
 })
 
 describe('quota cache：失败降级与负缓存', () => {
@@ -175,5 +189,23 @@ describe('缓存接入 /api/quotas 链路', () => {
     await app.request('/api/quotas')
     await app.request('/api/quotas?refresh=1')
     assert.equal(upstream.count, 4, '两个账号各刷新一次')
+  })
+
+  it('一个上游超时只影响该账号，即使采集器未响应取消', async () => {
+    let signal: AbortSignal | undefined
+    const stuck = new Promise<QuotaSnapshot>(() => {})
+    const cache = createQuotaCache((account, requestSignal) => {
+      if (account.id !== 'xai-broken') return Promise.resolve(okSnap(account.id))
+      signal = requestSignal
+      return stuck
+    }, { timeoutMs: 10 })
+    const app = createApp({ accounts, resolveSnapshot: (account) => cache.get(account) })
+    const res = await app.request('/api/quotas')
+    assert.equal(res.status, 200)
+    const { quotas } = await res.json() as { quotas: QuotaSnapshot[] }
+    assert.equal(quotas[0]?.status, 'ok')
+    assert.equal(quotas[1]?.status, 'error')
+    assert.match(quotas[1]?.message ?? '', /超时/)
+    assert.equal(signal?.aborted, true)
   })
 })

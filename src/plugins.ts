@@ -55,7 +55,7 @@ export function resolvePluginDirs(customDirs?: string[]): string[] {
     .map((s) => s.trim())
     .filter(Boolean)
     .map((d) => path.resolve(d))
-  return [DEFAULT_PLUGINS_DIR, ...extra]
+  return [...new Set([DEFAULT_PLUGINS_DIR, ...extra])]
 }
 
 function validateWindowsValue(v: unknown, where: string): QuotaWindow[] {

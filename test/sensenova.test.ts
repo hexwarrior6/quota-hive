@@ -84,6 +84,13 @@ describe('parseSenseNovaPools（池选择 + 窗口映射）', () => {
     assert.equal(snap.windows[0]?.usedPercent, 0)
   })
 
+  it('指定积分池不存在时返回错误', () => {
+    assert.throws(
+      () => parseSenseNovaPools(resp, { poolFilter: 'renamed', checkedAt: CHECKED_AT }),
+      /找不到指定的积分池/,
+    )
+  })
+
   it('pools 缺失 → 报错', () => {
     assert.throws(() => parseSenseNovaPools({}, { checkedAt: CHECKED_AT }), /pools/)
   })

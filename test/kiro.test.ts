@@ -33,6 +33,19 @@ function tempTokenFile(name: string): { path: string; cleanup: () => void } {
 }
 
 describe('parseKiroUsage', () => {
+  it('区分缺失用量与显式零用量', () => {
+    const credit = { resourceType: 'CREDIT', usageLimit: 100 }
+    assert.throws(
+      () => parseKiroUsage({ usageBreakdownList: [credit] }, { checkedAt: CHECKED_AT }),
+      /缺少有效使用量/,
+    )
+    const snap = parseKiroUsage(
+      { usageBreakdownList: [{ ...credit, currentUsage: 0 }] },
+      { checkedAt: CHECKED_AT },
+    )
+    assert.equal(snap.windows[0]?.usedPercent, 0)
+  })
+
   it('解析套餐 CREDIT 窗口 + ACTIVE 活动赠送窗口（跳过 EXPIRED）', () => {
     const resp = {
       nextDateReset: 1798761600.0,

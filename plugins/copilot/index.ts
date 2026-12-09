@@ -39,13 +39,15 @@ export function parseCopilotUser(
   if (premium['unlimited'] === true) {
     usedPercent = 0
   } else {
+    const entitlement = num(premium['entitlement'])
+    const remaining = num(premium['remaining'])
     const percentRemaining =
       num(premium['percent_remaining']) ??
       num(premium['quota_remaining']) ??
-      (num(premium['entitlement']) !== undefined && num(premium['remaining']) !== undefined
-        ? (num(premium['remaining'])! / num(premium['entitlement'])!) * 100
+      (entitlement !== undefined && entitlement > 0 && remaining !== undefined && remaining >= 0
+        ? (remaining / entitlement) * 100
         : undefined)
-    if (percentRemaining === undefined) {
+    if (percentRemaining === undefined || !Number.isFinite(percentRemaining)) {
       return {
         platform: 'github-copilot',
         status: 'error',

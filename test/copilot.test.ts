@@ -35,6 +35,13 @@ describe('parseCopilotUser（回归：归档 PLAN §3 字段语义）', () => {
     assert.equal(snap.status, 'ok')
     assert.equal(snap.windows[0]?.usedPercent, 0)
   })
+
+  it('无有效分母时返回错误，实际零用量仍可显示', () => {
+    const invalid = parseCopilotUser(copilotPayload({ entitlement: 0, remaining: 0 }), CHECKED_AT)
+    assert.equal(invalid.status, 'error')
+    const unused = parseCopilotUser(copilotPayload({ entitlement: 10, remaining: 10 }), CHECKED_AT)
+    assert.equal(unused.windows[0]?.usedPercent, 0)
+  })
 })
 
 describe('collectCopilot', () => {
