@@ -31,9 +31,14 @@ public struct QuotaService {
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
         request.timeoutInterval = 20
-        let token = WidgetSettings.apiToken.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !token.isEmpty {
-            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        // Cloudflare Access 服务令牌鉴权（方案 B：API 侧被 CF 边缘保护）
+        let cfID = WidgetSettings.cloudflareClientID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cfSecret = WidgetSettings.cloudflareClientSecret.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !cfID.isEmpty {
+            request.setValue(cfID, forHTTPHeaderField: "CF-Access-Client-Id")
+        }
+        if !cfSecret.isEmpty {
+            request.setValue(cfSecret, forHTTPHeaderField: "CF-Access-Client-Secret")
         }
 
         let (data, response) = try await URLSession.shared.data(for: request)

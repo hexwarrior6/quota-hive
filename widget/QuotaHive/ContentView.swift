@@ -10,7 +10,8 @@ struct ContentView: View {
     }
 
     @State private var serverURL = WidgetSettings.serverURL
-    @State private var apiToken = WidgetSettings.apiToken
+    @State private var cfClientID = WidgetSettings.cloudflareClientID
+    @State private var cfClientSecret = WidgetSettings.cloudflareClientSecret
     @State private var status: Status?
 
     var body: some View {
@@ -23,7 +24,9 @@ struct ContentView: View {
                 )
                 .textFieldStyle(.roundedBorder)
 
-                SecureField("API Token（可选）", text: $apiToken)
+                TextField("Cloudflare Access Client ID", text: $cfClientID)
+                    .textFieldStyle(.roundedBorder)
+                SecureField("Cloudflare Access Client Secret", text: $cfClientSecret)
                     .textFieldStyle(.roundedBorder)
 
                 HStack(spacing: 12) {
@@ -55,7 +58,8 @@ struct ContentView: View {
 
     private func save() {
         WidgetSettings.serverURL = serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        WidgetSettings.apiToken = apiToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        WidgetSettings.cloudflareClientID = cfClientID.trimmingCharacters(in: .whitespacesAndNewlines)
+        WidgetSettings.cloudflareClientSecret = cfClientSecret.trimmingCharacters(in: .whitespacesAndNewlines)
         WidgetCenter.shared.reloadAllTimelines()
         status = Status(message: "已保存，小组件将重新拉取", isError: false)
     }
@@ -63,7 +67,8 @@ struct ContentView: View {
     private func testConnection() async {
         // 先按当前输入即时保存，便于直接验证
         WidgetSettings.serverURL = serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        WidgetSettings.apiToken = apiToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        WidgetSettings.cloudflareClientID = cfClientID.trimmingCharacters(in: .whitespacesAndNewlines)
+        WidgetSettings.cloudflareClientSecret = cfClientSecret.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
             let response = try await QuotaService().fetch(refresh: true)
             status = Status(message: "连接成功：\(response.quotas.count) 个账号", isError: false)

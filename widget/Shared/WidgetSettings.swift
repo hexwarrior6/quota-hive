@@ -9,9 +9,23 @@ public enum WidgetSettings {
     public static let extensionBundleID = "com.hex6.quotahive.widget"
 
     private struct Config: Codable {
-        var serverURL: String = ""
-        var apiToken: String = ""
-        var forceRefresh: Bool = false
+        // 全部可选：容器里可能出现缺字段的旧/手写 config.json，解码不应失败
+        var serverURL: String?
+        var apiToken: String?  // 向后兼容：老配置可能仍有这个字段（现已不用）
+        var forceRefresh: Bool?
+        var cloudflareClientID: String?
+        var cloudflareClientSecret: String?
+    }
+
+    // Cloudflare Access 服务令牌（方案 B：API 侧用 CF 头鉴权）
+    public static var cloudflareClientID: String {
+        get { loadConfig().cloudflareClientID ?? "" }
+        set { var config = loadConfig(); config.cloudflareClientID = newValue; saveConfig(config) }
+    }
+
+    public static var cloudflareClientSecret: String {
+        get { loadConfig().cloudflareClientSecret ?? "" }
+        set { var config = loadConfig(); config.cloudflareClientSecret = newValue; saveConfig(config) }
     }
 
     /// 是否运行在 Widget 扩展进程内
@@ -53,13 +67,14 @@ public enum WidgetSettings {
 
     /// QuotaHive 服务根地址，例如 https://your-host.example.com
     public static var serverURL: String {
-        get { loadConfig().serverURL }
+        get { loadConfig().serverURL ?? "" }
         set { var config = loadConfig(); config.serverURL = newValue; saveConfig(config) }
     }
 
-    /// 可选 API token（服务端开启 API_TOKEN 时填写）
+    /// 已废弃：生产 API 改用 Cloudflare Access 服务令牌鉴权，无需 Bearer token。
+    /// 保留 setter 仅为兼容旧配置写入。
     public static var apiToken: String {
-        get { loadConfig().apiToken }
+        get { loadConfig().apiToken ?? "" }
         set { var config = loadConfig(); config.apiToken = newValue; saveConfig(config) }
     }
 
@@ -69,7 +84,7 @@ public enum WidgetSettings {
 
     /// 手动刷新标记：由刷新按钮置位，Provider 下次拉取时消费并清零
     public static var forceRefresh: Bool {
-        get { loadConfig().forceRefresh }
+        get { loadConfig().forceRefresh ?? false }
         set { var config = loadConfig(); config.forceRefresh = newValue; saveConfig(config) }
     }
 
