@@ -1,0 +1,71 @@
+name: QuotaHiveWidget
+options:
+  bundleIdPrefix: com.hex6
+  createIntermediateGroups: true
+  deploymentTarget:
+    macOS: "14.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.10"
+    DEVELOPMENT_TEAM: "75Q23985G5"
+    # 与 mailingo 相同的签名策略：手动用本机 "Apple Development" 证书（团队 75Q23985G5），
+    # 离线可用、不需要 provisioning profile（无受限 entitlement），签名身份稳定。
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "Apple Development"
+    PROVISIONING_PROFILE_SPECIFIER: ""
+    ENABLE_HARDENED_RUNTIME: NO
+    # ★ 必须关闭 Debug Dylib：开启时 appex 主可执行文件只是 stub，
+    # 真正的类被挪进 xxx.debug.dylib，宿主 dlopen 扩展时找不到入口类，
+    # 表现是扩展注册成功但界面永远空白/不渲染。
+    ENABLE_DEBUG_DYLIB: NO
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  QuotaHive:
+    type: application
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources:
+      - QuotaHive
+      - Shared
+    info:
+      path: QuotaHive/Info.plist
+      properties:
+        CFBundleDisplayName: QuotaHive
+        CFBundleName: QuotaHive
+    dependencies:
+      - target: QuotaHiveWidget
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.hex6.quotahive
+        PRODUCT_NAME: QuotaHive
+  QuotaHiveWidget:
+    type: app-extension
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources:
+      - QuotaHiveWidget
+      - Shared
+    entitlements:
+      path: QuotaHiveWidget/QuotaHiveWidget.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.network.client: true
+    info:
+      path: QuotaHiveWidget/Info.plist
+      properties:
+        CFBundleDisplayName: QuotaHive Widget
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.hex6.quotahive.widget
+        PRODUCT_NAME: QuotaHiveWidget
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: QUOTAHIVE_EXTENSION
+schemes:
+  QuotaHive:
+    build:
+      targets:
+        QuotaHive: all
+    run:
+      config: Debug

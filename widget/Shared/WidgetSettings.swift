@@ -1,0 +1,85 @@
+// 宿主 App 与 Widget 扩展共享的配置与缓存。
+// 约束：Widget 扩展被 App Sandbox 限制，只能读写自己容器内的文件；
+// 宿主 App 不开沙箱，可以直接写扩展容器的绝对路径。
+// 两边约定同一份 JSON：容器目录下的 config.json（配置）与 cache.json（兜底缓存）。
+
+import Foundation
+
+public enum WidgetSettings {
+    public static let extensionBundleID = "com.hex6.quotahive.widget"
+
+    private struct Config: Codable {
+        var serverURL: String = ""
+        var apiToken: String = ""
+        var forceRefresh: Bool = false
+    }
+
+    /// 是否运行在 Widget 扩展进程内
+    private static var isExtension: Bool {
+        #if QUOTAHIVE_EXTENSION
+        return true
+        #else
+        return false
+        #endif
+    }
+
+    /// 扩展容器根目录（沙箱内 NSHomeDirectory() 即容器 Data）；
+    /// 宿主 App 拼出扩展容器的绝对路径。
+    private static var containerDir: URL {
+        let home = URL(fileURLWithPath: NSHomeDirectory())
+        if isExtension {
+            return home
+        }
+        return home.appendingPathComponent("Library/Containers/\(extensionBundleID)/Data")
+    }
+
+    private static var configURL: URL { containerDir.appendingPathComponent("config.json") }
+    private static var cacheURL: URL { containerDir.appendingPathComponent("cache.json") }
+
+    private static func loadConfig() -> Config {
+        guard let data = try? Data(contentsOf: configURL) else { return Config() }
+        return (try? JSONDecoder().decode(Config.self, from: data)) ?? Config()
+    }
+
+    private static func saveConfig(_ config: Config) {
+        do {
+            try FileManager.default.createDirectory(at: containerDir, withIntermediateDirectories: true)
+            let data = try JSONEncoder().encode(config)
+            try data.write(to: configURL, options: .atomic)
+        } catch {
+            NSLog("QuotaHive: 写入配置失败 \(error.localizedDescription)")
+        }
+    }
+
+    /// QuotaHive 服务根地址，例如 https://your-host.example.com
+    public static var serverURL: String {
+        get { loadConfig().serverURL }
+        set { var config = loadConfig(); config.serverURL = newValue; saveConfig(config) }
+    }
+
+    /// 可选 API token（服务端开启 API_TOKEN 时填写）
+    public static var apiToken: String {
+        get { loadConfig().apiToken }
+        set { var config = loadConfig(); config.apiToken = newValue; saveConfig(config) }
+    }
+
+    public static var hasConfig: Bool {
+        !serverURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// 手动刷新标记：由刷新按钮置位，Provider 下次拉取时消费并清零
+    public static var forceRefresh: Bool {
+        get { loadConfig().forceRefresh }
+        set { var config = loadConfig(); config.forceRefresh = newValue; saveConfig(config) }
+    }
+
+    /// 最近一次成功拉取的原始 JSON，作为兜底展示
+    public static var cachedData: Data? {
+        get { try? Data(contentsOf: cacheURL) }
+        set {
+            guard let data = newValue else { return }
+            try? FileManager.default.createDirectory(at: containerDir, withIntermediateDirectories: true)
+            try? data.write(to: cacheURL, options: .atomic)
+        }
+    }
+}
