@@ -43,6 +43,67 @@ extension QuotaSnapshot {
     }
 }
 
+// MARK: - 品牌标识
+
+/// 品牌徽标：几何取自 web 版 `public/icons/icon.svg` 的 24×24 视图盒，
+/// 与网页 masthead 的 brand-mark 一致（暖白六边形轮廓 + 橙色斜线）。
+private struct BrandMark: View {
+    var size: CGFloat = 12
+
+    /// SVG 的 stroke-width 为 2/24，按显示尺寸等比换算
+    private var strokeWidth: CGFloat { size * 2 / 24 }
+
+    var body: some View {
+        ZStack {
+            BrandHexagonOutline()
+                .stroke(paper, style: StrokeStyle(lineWidth: strokeWidth, lineCap: .butt, lineJoin: .miter))
+            BrandSlash()
+                .stroke(accent, style: StrokeStyle(lineWidth: strokeWidth, lineCap: .butt))
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+}
+
+/// 六边形轮廓（底边右侧留缺口）
+private struct BrandHexagonOutline: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: 18.24, y: 13.1))
+        path.addLine(to: CGPoint(x: 18.24, y: 8.4))
+        path.addLine(to: CGPoint(x: 12, y: 4.8))
+        path.addLine(to: CGPoint(x: 5.76, y: 8.4))
+        path.addLine(to: CGPoint(x: 5.76, y: 15.6))
+        path.addLine(to: CGPoint(x: 12, y: 19.2))
+        path.addLine(to: CGPoint(x: 13.8, y: 18.16))
+        return path.applying(BrandMarkMetrics.transform(in: rect))
+    }
+}
+
+/// 缺口处的橙色斜线
+private struct BrandSlash: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: 11.8, y: 11.8))
+        path.addLine(to: CGPoint(x: 17.7, y: 17.7))
+        return path.applying(BrandMarkMetrics.transform(in: rect))
+    }
+}
+
+private enum BrandMarkMetrics {
+    /// SVG 的 viewBox 边长
+    static let viewBox: CGFloat = 24
+
+    /// 把 SVG 坐标系等比映射并居中到绘制区域
+    static func transform(in rect: CGRect) -> CGAffineTransform {
+        let scale = min(rect.width, rect.height) / viewBox
+        return CGAffineTransform(
+            translationX: rect.minX + (rect.width - viewBox * scale) / 2,
+            y: rect.minY + (rect.height - viewBox * scale) / 2
+        ).scaledBy(x: scale, y: scale)
+    }
+}
+
 // MARK: - 主视图
 
 struct QuotaWidgetView: View {
@@ -75,11 +136,13 @@ struct QuotaWidgetView: View {
     // MARK: 头部（品牌 + 刷新按钮 + 更新时间）
 
     private var header: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 5) {
+            BrandMark()
             Text("QuotaHive")
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(paperDim)
-            Spacer()
+                .lineLimit(1)
+            Spacer(minLength: 4)
             Button(intent: RefreshQuotaIntent()) {
                 Image(systemName: "arrow.clockwise")
                     .font(.system(size: 10, weight: .semibold))
