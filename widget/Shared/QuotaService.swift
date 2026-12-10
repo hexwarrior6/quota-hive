@@ -40,15 +40,11 @@ public struct QuotaService {
 
     public func fetch(
         configuration: WidgetSettings.Configuration,
-        refresh: Bool = false,
         cacheResult: Bool = false
     ) async throws -> QuotasResponse {
         try configuration.validate()
         guard let endpoint = configuration.endpoint else { throw QuotaError.invalidURL }
-        var url = endpoint.appendingPathComponent("api/quotas")
-        if refresh {
-            url.append(queryItems: [URLQueryItem(name: "refresh", value: "1")])
-        }
+        let url = endpoint.appendingPathComponent("api/quotas")
 
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
         request.setValue("application/json", forHTTPHeaderField: "Accept")

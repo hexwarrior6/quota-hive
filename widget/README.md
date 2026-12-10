@@ -16,8 +16,8 @@ widget/
 - 配置（服务器地址、Cloudflare Access Client ID 和 Client Secret）与缓存以 JSON 文件形式存放在 Widget 扩展的容器
   `~/Library/Containers/com.hex6.quotahive.widget/Data/`：宿主 App 直接写这个路径，
   沙箱化的扩展在自己容器内读写同一份。小组件仅回退到当前连接配置的缓存。
-- 小组件约每 15 分钟由系统调度刷新一次。右上角刷新按钮请 WidgetKit 尽快重新加载，并让服务端跳过 TTL 缓存。
-- 点击小组件本体打开网页版 QuotaHive。
+- 小组件约每 15 分钟由系统调度刷新一次。
+- 点击小组件会在默认浏览器打开已配置的 QuotaHive 网页。尚未配置有效的服务器地址时，点击会打开设置。
 - Widget 扩展必须开启 App Sandbox 才会被系统注册。签名沿用 mailingo 的做法：
   手动使用本机 "Apple Development" 证书（团队 `75Q23985G5`），离线可签、身份稳定；
   同时关闭 `ENABLE_DEBUG_DYLIB`（Debug Dylib 会让扩展宿主找不到入口类）。

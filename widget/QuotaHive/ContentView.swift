@@ -60,7 +60,8 @@ struct ContentView: View {
 
             Section("使用方式") {
                 Text("保存后，在桌面或通知中心右键 → 编辑小组件，搜索 QuotaHive 添加即可。")
-                Text("小组件约每 15 分钟自动刷新；点小组件右上角的刷新按钮可以立即更新。")
+                Text("右键已添加的小组件，在「显示内容」里选择整个账号或单个额度窗口。")
+                Text("小组件约每 15 分钟自动刷新。")
                 Text("点击小组件本体，会用默认浏览器打开 QuotaHive 网页版。")
                     .foregroundStyle(.secondary)
             }

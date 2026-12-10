@@ -3,6 +3,8 @@ import CryptoKit
 import Foundation
 
 public enum WidgetSettings {
+    static let dashboardLink = URL(string: "quotahive://dashboard")!
+
     private static let extensionBundleID = "com.hex6.quotahive.widget"
 
     public struct Configuration: Codable, Equatable {
@@ -62,7 +64,6 @@ public enum WidgetSettings {
     }
 
     private static var configURL: URL { containerDir.appendingPathComponent("config.json") }
-    private static var refreshURL: URL { containerDir.appendingPathComponent("refresh-request") }
 
     public static func loadConfiguration() throws -> Configuration {
         do {
@@ -85,20 +86,6 @@ public enum WidgetSettings {
         try write(try JSONEncoder().encode(saved), to: configURL)
         if let previous, previous.cacheKey != saved.cacheKey, let oldCache = cacheURL(for: previous) {
             try? FileManager.default.removeItem(at: oldCache)
-        }
-    }
-
-    // 刷新标记独立于配置文件。读取消费时不会覆盖宿主刚保存的配置。
-    static func requestRefresh() throws {
-        try write(Data(), to: refreshURL)
-    }
-
-    static func consumeRefreshRequest() -> Bool {
-        do {
-            try FileManager.default.removeItem(at: refreshURL)
-            return true
-        } catch {
-            return false
         }
     }
 

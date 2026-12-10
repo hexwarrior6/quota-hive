@@ -19,7 +19,7 @@ settings:
     # 表现是扩展注册成功但界面永远空白/不渲染。
     ENABLE_DEBUG_DYLIB: NO
     MARKETING_VERSION: "0.1.0"
-    CURRENT_PROJECT_VERSION: "1"
+    CURRENT_PROJECT_VERSION: "2"
 targets:
   QuotaHive:
     type: application
@@ -33,6 +33,10 @@ targets:
       properties:
         CFBundleDisplayName: QuotaHive
         CFBundleName: QuotaHive
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleURLTypes:
+          - CFBundleURLName: com.hex6.quotahive.dashboard
+            CFBundleURLSchemes: [quotahive]
     dependencies:
       - target: QuotaHiveWidget
     settings:
@@ -55,6 +59,7 @@ targets:
       path: QuotaHiveWidget/Info.plist
       properties:
         CFBundleDisplayName: QuotaHive Widget
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:

@@ -7,41 +7,11 @@ import WidgetKit
 
 private let ink = Color(red: 8 / 255, green: 11 / 255, blue: 12 / 255)
 private let paper = Color(red: 247 / 255, green: 245 / 255, blue: 239 / 255)
-private let paperDim = Color(red: 247 / 255, green: 245 / 255, blue: 239 / 255).opacity(0.74)
-private let paperFaint = Color(red: 247 / 255, green: 245 / 255, blue: 239 / 255).opacity(0.42)
-private let track = Color(red: 247 / 255, green: 245 / 255, blue: 239 / 255).opacity(0.10)
+private let paperDim = paper.opacity(0.74)
+private let track = paper.opacity(0.10)
+private let separator = paper.opacity(0.20)
 private let accent = Color(red: 255 / 255, green: 106 / 255, blue: 43 / 255)
 private let danger = Color(red: 240 / 255, green: 85 / 255, blue: 69 / 255)
-
-// MARK: - 模型便捷扩展
-
-extension QuotaWindow {
-    var displayName: String {
-        if let label, !label.isEmpty { return label }
-        switch kind {
-        case "session": return "会话窗口"
-        case "weekly": return "周额度"
-        case "monthly": return "月额度"
-        case "daily": return "每日额度"
-        case "period": return "周期窗口"
-        default: return kind
-        }
-    }
-
-    var remainingPercent: Double { max(0, min(100, 100 - usedPercent)) }
-
-    var resetsAtDate: Date? {
-        guard let resetsAt else { return nil }
-        return parseISO8601(resetsAt)
-    }
-}
-
-extension QuotaSnapshot {
-    /// 最该关注的窗口：当前已用最多的那个
-    var primaryWindow: QuotaWindow? {
-        windows.max { $0.usedPercent < $1.usedPercent }
-    }
-}
 
 // MARK: - 品牌标识
 
@@ -106,289 +76,493 @@ private enum BrandMarkMetrics {
 
 // MARK: - 主视图
 
+enum WidgetCard {
+    case focus, comparison, schedule
+
+    var title: LocalizedStringKey {
+        switch self {
+        case .focus: "额度聚焦"
+        case .comparison: "额度对比"
+        case .schedule: "重置日程"
+        }
+    }
+}
+
 struct QuotaWidgetView: View {
     @Environment(\.widgetFamily) private var family
     let entry: QuotaEntry
+    let card: WidgetCard
 
-    var body: some View {
-        content
-            .containerBackground(for: .widget) { ink }
-            .widgetURL(webURL)
+    private var isSchedule: Bool { card == .schedule }
+    private var isComparison: Bool { card == .comparison }
+
+    private var channelCount: Int {
+        switch family {
+        case .systemLarge: 4
+        case .systemMedium: 2
+        default: 1
+        }
     }
 
-    private var webURL: URL? {
-        (try? WidgetSettings.loadConfiguration())?.endpoint
+    var body: some View {
+        let quadrants = isComparison ? QuotaWidgetContent(entry: entry).channelGroups(count: channelCount) : []
+        let showsPace = quadrants.contains { quadrant in
+            quadrant.rows.contains { $0.window?.expectedUsedPercent(at: entry.date) != nil }
+        }
+        VStack(alignment: .leading, spacing: 6) {
+            header(showsPace: showsPace)
+            content(quadrants: quadrants)
+            if isSchedule && family == .systemSmall { Spacer(minLength: 0) }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .containerBackground(for: .widget) { ink }
+        .widgetURL(WidgetSettings.dashboardLink)
+    }
+
+    private func header(showsPace: Bool) -> some View {
+        HStack(spacing: 5) {
+            BrandMark()
+            Text(card.title)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(paper)
+                .fixedSize()
+                .accessibilityAddTraits(.isHeader)
+                .help(entry.dataDate.map { "最早采集于 \($0.formatted())" } ?? "")
+            Spacer(minLength: 4)
+            if isComparison {
+                Text("剩余")
+                    .font(.system(size: 9))
+                    .foregroundStyle(paperDim)
+                    .fixedSize()
+            }
+            if showsPace {
+                HStack(spacing: 3) {
+                    Capsule().fill(accent).frame(width: 2, height: 9)
+                        .accessibilityHidden(true)
+                    Text("基准")
+                        .font(.system(size: 9))
+                        .foregroundStyle(paperDim)
+                        .fixedSize()
+                        .help("匀速消耗基准")
+                }
+            }
+            if entry.isStale {
+                Text("缓存")
+                    .font(.system(size: 9))
+                    .foregroundStyle(danger)
+                    .fixedSize()
+                    .help(entry.error ?? "")
+            }
+        }
     }
 
     @ViewBuilder
-    private var content: some View {
+    private func content(quadrants: [QuotaQuadrant]) -> some View {
         if let error = entry.error, entry.response == nil {
-            errorView(error)
+            emptyState(error)
+        } else if isComparison {
+            if let first = quadrants.first, quadrants.count == 1 {
+                quadrantView(first)
+            } else {
+                quotaGrid(quadrants)
+            }
         } else {
-            switch family {
-            case .systemSmall: smallView
-            case .systemLarge: largeView
-            default: mediumView
+            let data = QuotaWidgetContent(entry: entry)
+            if isSchedule {
+                let events = data.resetEvents()
+                if let next = events.first {
+                    resetSchedule(next: next, later: events.dropFirst().prefix(2))
+                } else {
+                    emptyState("暂无即将重置的额度")
+                }
+            } else if let focused = data.focusRow(in: data.rows()) {
+                focus(focused.row, heading: focused.heading)
+            } else {
+                emptyState("没有符合条件的额度，可右键编辑小组件")
             }
         }
     }
 
-    // MARK: 头部（品牌 + 刷新按钮 + 更新时间）
-
-    private var header: some View {
-        HStack(spacing: 5) {
-            BrandMark()
-            Text("QuotaHive")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(paperDim)
-                .lineLimit(1)
-            Spacer(minLength: 4)
-            Button(intent: RefreshQuotaIntent()) {
-                Image(systemName: "arrow.clockwise")
-                    .font(.system(size: 10, weight: .semibold))
+    private func focus(_ row: QuotaRowData, heading: String?) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 4) {
+                Text(row.account.label)
+                    .font(.system(size: 12, weight: .medium, design: .rounded))
+                    .foregroundStyle(paper)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                if heading == "建议先用" {
+                    Text("建议先用").font(.system(size: 9)).foregroundStyle(accent)
+                }
             }
-            .buttonStyle(.borderless)
-            .foregroundStyle(paperDim)
-            .help("立即刷新")
-            timestampLabel
-        }
-    }
-
-    private var timestampLabel: some View {
-        HStack(spacing: 2) {
-            if entry.isStale {
-                Text("缓存")
-            }
-            if let dataDate = entry.dataDate {
-                Text(dataDate, style: .time)
-            }
-        }
-        .font(.system(size: 9, weight: entry.isStale ? .semibold : .regular))
-        .foregroundStyle(entry.isStale ? danger : paperFaint)
-        .help(entry.error ?? entry.dataDate.map { "最早采集于 \($0.formatted())" } ?? "")
-    }
-
-    // MARK: 错误 / 未配置
-
-    private func errorView(_ message: String) -> some View {
-        VStack(spacing: 6) {
-            header
-            Spacer()
-            Text(message)
-                .font(.system(size: 11))
-                .foregroundStyle(paperFaint)
-                .multilineTextAlignment(.center)
-            Spacer()
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    // MARK: 小尺寸：聚焦最需要关注的一个窗口
-
-    private var smallView: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            header
-            Spacer(minLength: 2)
-            if let snapshot = criticalSnapshot, let window = snapshot.primaryWindow {
-                Text(snapshot.label)
-                    .font(.system(size: 11))
+            .help(entry.error ?? "")
+            switch row.item {
+            case .window(let item):
+                Text(item.window.displayName)
+                    .font(.system(size: 10))
                     .foregroundStyle(paperDim)
                     .lineLimit(1)
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text("\(Int(window.remainingPercent))")
-                        .font(.system(size: 34, weight: .semibold))
-                        .foregroundStyle(remainingColor(window))
-                    Text("%")
-                        .font(.system(size: 14, weight: .semibold))
+                HStack(alignment: .center, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("剩余")
+                            .font(.system(size: 9))
+                            .foregroundStyle(paperDim)
+                        Text(percentage(item.window.remainingPercent))
+                            .font(.system(size: 25, weight: .medium, design: .monospaced))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.76)
+                            .foregroundStyle(remainingColor(item.window))
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    quotaRing(item.window)
+                }
+                .padding(.top, 3)
+                ResetDetails(reset: row.reset, entry: entry)
+                    .padding(.top, 7)
+            case .balance(let balance):
+                Text(balanceLabel(balance))
+                    .font(.system(size: 22, weight: .medium, design: .monospaced))
+                    .foregroundStyle(paper)
+                    .minimumScaleFactor(0.7)
+                    .lineLimit(1)
+            case .status(let message):
+                Text(message)
+                    .font(.system(size: 10))
+                    .foregroundStyle(row.account.status == "ok" ? paperDim : danger)
+                    .lineLimit(3)
+            }
+        }
+    }
+
+    private func resetSchedule(next: QuotaResetEvent, later: ArraySlice<QuotaResetEvent>) -> some View {
+        Group {
+            if family == .systemSmall || later.isEmpty {
+                resetHero(next)
+            } else {
+                QuadrantLayout(gap: 22) {
+                    resetHero(next)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    VStack(alignment: .leading, spacing: 7) {
+                        Text("随后")
+                            .font(.system(size: 9))
+                            .foregroundStyle(paperDim)
+                        ForEach(later) { event in
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(verbatim: resetScheduleTime(event, includesDay: false))
+                                    .font(.system(size: 10, design: .monospaced))
+                                    .foregroundStyle(paper)
+                                    .lineLimit(1)
+                                Text(event.channel)
+                                    .font(.system(size: 10, weight: .medium))
+                                    .foregroundStyle(paper)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.85)
+                                Text(event.windows.joined(separator: " + "))
+                                    .font(.system(size: 9))
+                                    .foregroundStyle(paperDim)
+                                    .lineLimit(2)
+                            }
+                            .help("\(event.channel) · \(event.windows.joined(separator: " + "))")
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                }
+                .overlay {
+                    Rectangle().fill(separator).frame(width: 1)
+                        .accessibilityHidden(true)
+                }
+            }
+        }
+    }
+
+    private func resetHero(_ event: QuotaResetEvent) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            resetHeroTime(event)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(event.channel)
+                    .font(.system(size: 12, weight: .medium, design: .rounded))
+                    .foregroundStyle(paper)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                Text(event.windows.joined(separator: " + "))
+                    .font(.system(size: 10))
+                    .foregroundStyle(paperDim)
+                    .lineLimit(2)
+            }
+        }
+        .padding(.top, 3)
+    }
+
+    private func resetHeroTime(_ event: QuotaResetEvent) -> some View {
+        let date = event.id.date
+        let showsTime = entry.display.showResetTime
+        let splitsTime = showsTime && entry.display.showCountdown
+        let countdown = resetCountdown(to: date, from: entry.date)
+        return HStack(alignment: .firstTextBaseline, spacing: 6) {
+            if splitsTime {
+                Label {
+                    Text(verbatim: countdown)
+                } icon: {
+                    Image(systemName: "hourglass")
+                }
+                .font(.system(size: 10, design: .monospaced))
+                .foregroundStyle(paperDim)
+                Spacer(minLength: 6)
+            }
+            VStack(alignment: splitsTime ? .trailing : .leading, spacing: 2) {
+                Text(verbatim: showsTime ? resetClock(date, from: date) : countdown)
+                    .font(.system(size: 17, weight: .medium, design: .monospaced))
+                    .foregroundStyle(paper)
+                if showsTime {
+                    Text(verbatim: resetDay(date))
+                        .font(.system(size: 10, design: .monospaced))
                         .foregroundStyle(paperDim)
                 }
-                Text(window.displayName)
+            }
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(splitsTime
+            ? "下一次重置：\(resetScheduleTime(event))，剩余 \(countdown)"
+            : "下一次重置：\(resetScheduleTime(event))")
+    }
+
+    private func resetScheduleTime(_ event: QuotaResetEvent, includesDay: Bool = true) -> String {
+        if entry.display.showResetTime { return resetClock(event.id.date, from: entry.date, includesDay: includesDay) }
+        return resetCountdown(to: event.id.date, from: entry.date)
+    }
+
+    private func quotaRing(_ window: QuotaWindow) -> some View {
+        ZStack {
+            Circle().strokeBorder(track, lineWidth: 5)
+            Circle()
+                .trim(from: 0, to: window.remainingPercent / 100)
+                .stroke(remainingColor(window), style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                .padding(2.5)
+                .rotationEffect(.degrees(-90))
+        }
+        .frame(width: 46, height: 46)
+        .accessibilityHidden(true)
+    }
+
+    private func quotaGrid(_ quadrants: [QuotaQuadrant]) -> some View {
+        QuadrantLayout(gap: 16) {
+            ForEach(Array(quadrants.enumerated()), id: \.offset) { _, quadrant in
+                quadrantView(quadrant)
+            }
+        }
+        .overlay {
+            Rectangle().fill(separator).frame(width: 1)
+                .accessibilityHidden(true)
+        }
+        .overlay {
+            if quadrants.count == 4 {
+                Rectangle().fill(separator).frame(height: 1)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+
+    private func quadrantView(_ quadrant: QuotaQuadrant) -> some View {
+        VStack(alignment: .leading, spacing: family == .systemLarge ? 10 : 6) {
+            if let account = quadrant.rows.first?.account {
+                accountHeader(account)
+                ForEach(quadrant.rows) { row in
+                    quadrantRow(row)
+                }
+            } else if let message = quadrant.message {
+                Text(message)
+                    .font(.system(size: 10))
+                    .foregroundStyle(paperDim)
+            }
+        }
+        .padding(.vertical, family == .systemLarge ? 7 : 0)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func accountHeader(_ account: QuotaSnapshot) -> some View {
+        let checked = parseISO8601(account.checkedAt)
+        return HStack(spacing: 5) {
+            Text(account.label)
+                .font(.system(size: 12, weight: .medium, design: .rounded))
+                .foregroundStyle(paper)
+            if account.status != "ok" {
+                Text("异常")
                     .font(.system(size: 9))
-                    .foregroundStyle(paperFaint)
-                bar(remaining: window.remainingPercent)
-                if let reset = window.resetsAtDate {
-                    Text(countdown(to: reset))
-                        .font(.system(size: 9))
-                        .foregroundStyle(paperFaint)
-                        .lineLimit(1)
-                }
-            } else if let snapshot = criticalSnapshot {
-                balanceRow(snapshot)
-            } else if let failed = failedCount, failed > 0 {
-                // 全部账号失败时也要如实说明，不能显示成"暂无数据"
-                Text("\(failed) 个账号获取失败")
-                    .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(danger)
-                    .lineLimit(2)
-            } else {
-                Text("暂无账号数据")
-                    .font(.system(size: 10))
-                    .foregroundStyle(paperFaint)
+                    .fixedSize()
             }
         }
+        .lineLimit(1)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+        .help(checked.map { "采集于 \($0.formatted())" } ?? "")
     }
 
-    // MARK: 中尺寸：账号列表
-
-    private var mediumView: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            header
-            if let snapshots = entry.response?.quotas, !snapshots.isEmpty {
-                ForEach(snapshots.prefix(6)) { snapshot in
-                    QuotaRow(snapshot: snapshot)
+    @ViewBuilder
+    private func quadrantRow(_ row: QuotaRowData) -> some View {
+        switch row.item {
+        case .window(let item):
+            let window = item.window
+            let expected = window.expectedUsedPercent(at: entry.date)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 3) {
+                    Text(window.displayName)
+                        .foregroundStyle(paperDim)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .help(window.displayName)
+                    Spacer(minLength: 2)
+                    Text(percentage(window.remainingPercent))
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(remainingColor(window))
+                        .fixedSize()
+                        .accessibilityLabel("剩余 \(percentage(window.remainingPercent))")
                 }
-            } else {
-                Spacer()
-                Text("暂无账号数据")
-                    .font(.system(size: 10))
-                    .foregroundStyle(paperFaint)
-                Spacer()
+                .font(.system(size: 10))
+                .accessibilityElement(children: .combine)
+                quotaBar(window, expectedUsed: expected)
+                    .help(expected.map { "匀速基准已用 \(percentage($0))" } ?? "")
+                ResetDetails(reset: row.reset, entry: entry)
             }
-            Spacer(minLength: 0)
+        case .balance(let balance):
+            Text(balanceLabel(balance))
+                .font(.system(size: 13, design: .monospaced))
+                .foregroundStyle(paper)
+                .lineLimit(1)
+        case .status(let message):
+            Text(message)
+                .font(.system(size: 10))
+                .foregroundStyle(row.account.status == "ok" ? paperDim : danger)
+                .lineLimit(2)
         }
     }
 
-    // MARK: 大尺寸：更完整的列表
-
-    private var largeView: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            header
-            if let snapshots = entry.response?.quotas, !snapshots.isEmpty {
-                ForEach(snapshots.prefix(10)) { snapshot in
-                    QuotaRow(snapshot: snapshot)
-                }
-            } else {
-                Spacer()
-                Text("暂无账号数据")
-                    .font(.system(size: 10))
-                    .foregroundStyle(paperFaint)
-                Spacer()
+    private func quotaBar(_ window: QuotaWindow, expectedUsed: Double?) -> some View {
+        ZStack {
+            ZStack {
+                Capsule().fill(track)
+                QuotaBarFill(fraction: window.remainingPercent / 100)
+                    .fill(remainingColor(window))
             }
-            Spacer(minLength: 0)
+            .frame(height: 5)
+            if let expectedUsed {
+                let fraction = 1 - expectedUsed / 100
+                QuotaBarMarker(fraction: fraction, lineWidth: 5)
+                    .fill(ink)
+                QuotaBarMarker(fraction: fraction, lineWidth: 2.5)
+                    .fill(accent)
+            }
         }
+        .frame(maxWidth: .infinity)
+        // 为基准线保留固定高度，让每行的重置信息对齐。
+        .frame(height: 13)
+        .accessibilityHidden(true)
     }
 
-    // MARK: 辅助
-
-    /// 所有账号里"用得最狠"的那个（用于小尺寸聚焦展示）
-    private var criticalSnapshot: QuotaSnapshot? {
-        entry.response?.quotas
-            .filter { $0.status == "ok" }
-            .max { ($0.primaryWindow?.usedPercent ?? -1) < ($1.primaryWindow?.usedPercent ?? -1) }
-    }
-
-    /// 失败账号数；无数据时为 nil
-    private var failedCount: Int? {
-        guard let quotas = entry.response?.quotas else { return nil }
-        return quotas.filter { $0.status != "ok" }.count
+    private func emptyState(_ message: String) -> some View {
+        Text(message)
+            .font(.system(size: 11))
+            .foregroundStyle(paperDim)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
     }
 
     private func remainingColor(_ window: QuotaWindow) -> Color {
         window.remainingPercent <= 15 ? danger : paper
     }
+}
 
-    /// 剩余量右向收缩的进度条：左锚填充，越用越短
-    private func bar(remaining: Double) -> some View {
-        GeometryReader { geo in
-            ZStack(alignment: .leading) {
-                Capsule().fill(track)
-                Capsule()
-                    .fill(remaining <= 15 ? danger : paper)
-                    .frame(width: geo.size.width * CGFloat(remaining) / 100)
-            }
-        }
-        .frame(height: 4)
+private struct QuadrantLayout: Layout {
+    let gap: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? 300
+        let idealHeight: CGFloat = subviews.count > 2 ? 272 : 112
+        let height = proposal.height ?? idealHeight
+        return CGSize(width: width.isFinite ? width : 300, height: height.isFinite ? height : idealHeight)
     }
 
-    private func balanceRow(_ snapshot: QuotaSnapshot) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(snapshot.label)
-                .font(.system(size: 11))
-                .foregroundStyle(paperDim)
-            if let balance = snapshot.balance {
-                Text(String(format: "%.2f %@", balance.value, balance.currency))
-                    .font(.system(size: 18, weight: .semibold))
-            } else {
-                Text(snapshot.message ?? "无数据")
-                    .font(.system(size: 9))
-                    .foregroundStyle(paperFaint)
-            }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let width = max(0, (bounds.width - gap) / 2)
+        let height = subviews.count > 2 ? max(0, (bounds.height - gap) / 2) : bounds.height
+        let cell = ProposedViewSize(width: width, height: height)
+        for (index, subview) in subviews.enumerated() {
+            let x = bounds.minX + CGFloat(index % 2) * (width + gap)
+            let y = bounds.minY + CGFloat(index / 2) * (height + gap)
+            subview.place(at: CGPoint(x: x, y: y), anchor: .topLeading, proposal: cell)
         }
-    }
-
-    private func countdown(to date: Date) -> String {
-        let seconds = Int(date.timeIntervalSince(entry.date))
-        if seconds <= 0 { return "已到重置时间" }
-        let hours = seconds / 3600
-        let minutes = (seconds % 3600) / 60
-        if hours >= 24 { return "\(hours / 24) 天后重置" }
-        if hours > 0 { return "\(hours) 小时 \(minutes) 分后重置" }
-        return "\(minutes) 分后重置"
     }
 }
 
-// MARK: - 行视图（中/大尺寸）
+// 进度条按已经分配的绘制区域画路径，不参与父视图的尺寸测量。
+private struct QuotaBarFill: Shape {
+    let fraction: Double
 
-private struct QuotaRow: View {
-    let snapshot: QuotaSnapshot
-
-    /// 账号级失败（凭据失效、上游报错等）要在列表里显式呈现，不能静默丢掉
-    private var isError: Bool { snapshot.status != "ok" }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 6) {
-                Text(snapshot.label)
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(isError ? paperDim : paper)
-                    .lineLimit(1)
-                if !isError, let window = snapshot.primaryWindow {
-                    Text(window.displayName)
-                        .font(.system(size: 9))
-                        .foregroundStyle(paperFaint)
-                        .lineLimit(1)
-                }
-                Spacer(minLength: 4)
-                trailing
-            }
-            if !isError, let window = snapshot.primaryWindow {
-                bar(remaining: window.remainingPercent)
-            }
-        }
+    func path(in rect: CGRect) -> Path {
+        guard rect.width.isFinite, rect.height.isFinite, fraction > 0 else { return Path() }
+        return Capsule().path(in: CGRect(
+            x: rect.minX, y: rect.minY, width: rect.width * fraction, height: rect.height
+        ))
     }
+}
+
+private struct QuotaBarMarker: Shape {
+    let fraction: Double
+    let lineWidth: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        guard rect.width.isFinite, rect.height.isFinite else { return Path() }
+        let width = min(lineWidth, rect.width)
+        let margin = min(2.5, rect.width / 2)
+        let center = rect.minX + margin + (rect.width - 2 * margin) * fraction
+        return Capsule().path(in: CGRect(
+            x: center - width / 2, y: rect.minY, width: width, height: rect.height
+        ))
+    }
+}
+
+private struct ResetDetails: View {
+    let reset: Date?
+    let entry: QuotaEntry
 
     @ViewBuilder
-    private var trailing: some View {
-        if isError {
-            Text(snapshot.message ?? "获取失败")
-                .font(.system(size: 9))
-                .foregroundStyle(danger)
-                .lineLimit(1)
-        } else if let window = snapshot.primaryWindow {
-            Text("\(Int(window.remainingPercent))%")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(window.remainingPercent <= 15 ? danger : paper)
-        } else if let balance = snapshot.balance {
-            Text(String(format: "%.0f %@", balance.value, balance.currency))
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(paper)
-        } else if let message = snapshot.message {
-            Text(message)
-                .font(.system(size: 9))
-                .foregroundStyle(paperFaint)
-                .lineLimit(1)
-        }
-    }
-
-    private func bar(remaining: Double) -> some View {
-        GeometryReader { geo in
-            ZStack(alignment: .leading) {
-                Capsule().fill(track)
-                Capsule()
-                    .fill(remaining <= 15 ? danger : paper)
-                    .frame(width: geo.size.width * CGFloat(remaining) / 100)
+    var body: some View {
+        let showTime = entry.display.showResetTime
+        let showCountdown = entry.display.showCountdown
+        if showTime || showCountdown {
+            // 使用时间线上的静态文字，避免桌面渲染动态计时文字时出现空白。
+            let countdown = showCountdown ? reset.map { resetCountdown(to: $0, from: entry.date) } : nil
+            let clock = showTime ? reset.map { resetClock($0, from: entry.date) } : nil
+            let summary = [countdown, clock].compactMap { $0 }.joined(separator: "，")
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                Image(systemName: "clock")
+                    .font(.system(size: 8))
+                    .accessibilityHidden(true)
+                if let countdown, let clock {
+                    Text(verbatim: countdown).fixedSize()
+                    Spacer(minLength: 6)
+                    Text(verbatim: clock)
+                        .foregroundStyle(paper)
+                } else {
+                    Text(verbatim: summary.isEmpty ? "—" : summary)
+                }
             }
+            .font(.system(size: 9))
+            .foregroundStyle(paperDim)
+            .monospacedDigit()
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(summary.isEmpty ? "重置时间待定" : "重置：\(summary)")
+            .help(reset.map { "重置于 \($0.formatted())" } ?? "重置时间未提供")
         }
-        .frame(height: 4)
     }
+}
+
+private func percentage(_ value: Double) -> String { "\(Int(value.rounded()))%" }
+
+private func balanceLabel(_ balance: QuotaBalance) -> String {
+    "\(balance.value.formatted(.number.precision(.fractionLength(0...2)))) \(balance.currency)"
 }
