@@ -12,6 +12,7 @@ import {
 } from '../../src/kit.js'
 
 const ALLOWANCE_URL = 'https://tokenharbor.ai/api/cli/free-tier'
+const WINDOW_DURATION_MS = 7 * 86_400_000
 const MANIFEST_META = {
   id: 'tokenharbor',
   name: 'Token Harbor',
@@ -34,6 +35,12 @@ export function parseTokenHarborResponse(
   }
 
   const resetsAt = parseIsoTime(str(ft['reset_at'])) ?? parseIsoTime(str(ft['period_ends_at']))
+  const startedAt = parseIsoTime(str(ft['period_started_at']))
+  const reportedDuration = resetsAt && startedAt ? Date.parse(resetsAt) - Date.parse(startedAt) : 0
+  // Pass 与免费额度共享同一个窗口，购买、升级或续费后的新起点由上游返回。
+  const sharedWindow = resetsAt
+    ? { resetsAt, periodMs: reportedDuration > 0 ? reportedDuration : WINDOW_DURATION_MS }
+    : {}
   const windows: QuotaWindow[] = []
 
   const planUsedPct = num(ft['plan_used_pct'])
@@ -42,8 +49,7 @@ export function parseTokenHarborResponse(
       kind: 'weekly',
       label: '订阅周额度',
       usedPercent: clampPercent(planUsedPct),
-      ...(resetsAt ? { resetsAt } : {}),
-      periodMs: 7 * 86_400_000,
+      ...sharedWindow,
     })
   }
 
@@ -54,7 +60,7 @@ export function parseTokenHarborResponse(
       kind: 'period',
       label: '免费模型额度',
       usedPercent: clampPercent(freeUsedPct),
-      ...(resetsAt ? { resetsAt } : {}),
+      ...sharedWindow,
     })
   }
 

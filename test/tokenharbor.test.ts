@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 import { collectTokenHarbor, parseTokenHarborResponse } from '../plugins/tokenharbor/index.js'
+import { pacePercent } from '../public/pace.js'
 import type { AccountConfig } from '../src/types.js'
 
 const CHECKED_AT = '2026-12-05T08:30:00.000Z'
@@ -21,6 +22,7 @@ describe('parseTokenHarborResponse', () => {
         on_plan: true,
         plan_used_pct: 53,
         used_pct: 12,
+        period_started_at: '2026-12-03T12:44:00.966+00:00',
         reset_at: '2026-12-10T12:44:00.966+00:00',
       },
       { checkedAt: CHECKED_AT },
@@ -41,8 +43,26 @@ describe('parseTokenHarborResponse', () => {
       label: '免费模型额度',
       usedPercent: 12,
       resetsAt: '2026-12-10T12:44:00.966Z',
+      periodMs: 7 * 86_400_000,
     })
+    const midpoint = Date.parse('2026-12-07T00:44:00.966Z')
+    assert.equal(pacePercent(snap.windows[0], midpoint), 50)
+    assert.equal(pacePercent(snap.windows[1], midpoint), 50)
     assert.equal(snap.balance, undefined)
+  })
+
+  it('只有免费额度时也使用上游返回的窗口，兼容只返回 period_ends_at', () => {
+    const snap = parseTokenHarborResponse(
+      {
+        on_plan: false,
+        used_pct: 0,
+        activated: true,
+        period_ends_at: '2026-12-10T12:44:00.966Z',
+      },
+      { checkedAt: CHECKED_AT },
+    )
+    assert.equal(snap.windows.length, 1)
+    assert.equal(pacePercent(snap.windows[0], Date.parse('2026-12-07T00:44:00.966Z')), 50)
   })
 
   it('includeFreeAllowance: false 时只保留 Agent Pass weekly 窗口', () => {
@@ -114,6 +134,7 @@ describe('collectTokenHarbor', () => {
       )
       assert.equal(snap.status, 'ok')
       assert.deepEqual(snap.windows, [{ kind: 'period', label: '免费模型额度', usedPercent: 0 }])
+      assert.equal(pacePercent(snap.windows[0], Date.parse(CHECKED_AT)), null)
       assert.equal(snap.balance, undefined)
       assert.deepEqual(calls, ['https://tokenharbor.ai/api/cli/free-tier'])
     } finally {
