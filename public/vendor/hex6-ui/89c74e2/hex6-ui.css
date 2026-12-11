@@ -1,0 +1,77 @@
+/* Keep tokens.css alongside this entry. Apply data-hex6-theme="dark" to opt in.
+   Use hex6-button--primary for the main action and hex6-button--secondary for alternatives.
+   Use role="status" on an initially empty hex6-status and update its text for feedback. */
+@import "./tokens.css";
+
+.hex6-button {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--hex6-space-2);
+  min-block-size: 2.25rem;
+  min-inline-size: 2.25rem;
+  padding: var(--hex6-space-2) var(--hex6-space-3);
+  border: 1px solid transparent;
+  border-radius: 3px;
+  font: 600 0.8125rem/1.35 system-ui, sans-serif;
+  text-align: center;
+  cursor: pointer;
+}
+
+.hex6-button--primary {
+  color: var(--hex6-on-primary);
+  background-color: var(--hex6-primary);
+  border-color: var(--hex6-on-primary);
+}
+
+.hex6-button--secondary {
+  color: var(--hex6-text);
+  background-color: transparent;
+  border-color: var(--hex6-control-border);
+}
+
+@media (hover: hover) {
+  .hex6-button--primary:hover:enabled {
+    background-color: color-mix(in srgb, var(--hex6-primary) 86%, var(--hex6-on-primary));
+  }
+
+  .hex6-button--secondary:hover:enabled {
+    background-color: var(--hex6-surface);
+  }
+}
+
+.hex6-button:focus-visible {
+  outline: 2px solid var(--hex6-focus);
+  outline-offset: 3px;
+}
+
+.hex6-button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+@media (pointer: coarse) {
+  .hex6-button {
+    min-block-size: 2.75rem;
+    min-inline-size: 2.75rem;
+  }
+}
+
+.hex6-status {
+  padding: var(--hex6-space-2) var(--hex6-space-3);
+  border: 1px solid var(--hex6-line);
+  border-inline-start: 3px solid var(--hex6-muted);
+  color: var(--hex6-text);
+  background-color: var(--hex6-surface);
+  font: 0.8125rem/1.5 system-ui, sans-serif;
+  overflow-wrap: anywhere;
+}
+
+.hex6-status[data-tone="success"] {
+  border-inline-start-color: var(--hex6-success);
+}
+
+.hex6-status[data-tone="error"] {
+  border-inline-start-color: var(--hex6-error);
+}

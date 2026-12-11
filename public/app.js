@@ -544,9 +544,9 @@ function setEye(visible) {
   els.toggleToken.replaceChildren(icon(visible ? 'eyeOff' : 'eye', 18))
 }
 
-function setTest(text, tone) {
+function setTest(text, tone = 'info') {
+  els.testResult.dataset.tone = tone
   els.testResult.textContent = text
-  els.testResult.className = `test-result${tone ? ` is-${tone}` : ''}`
 }
 
 async function testConnection() {
@@ -556,15 +556,15 @@ async function testConnection() {
   activeTest?.abort()
   const controller = new AbortController()
   activeTest = controller
-  setTest('测试中…', '')
+  setTest('测试中…')
 
   try {
     const data = await fetchQuotas({ base, token, controller })
     if (activeTest === controller) {
-      setTest(`连接成功 · ${data.quotas.length} 个账号`, 'ok')
+      setTest(`连接成功 · ${data.quotas.length} 个账号`, 'success')
     }
   } catch (err) {
-    if (activeTest === controller) setTest(requestErrorMessage(err), 'bad')
+    if (activeTest === controller) setTest(requestErrorMessage(err), 'error')
   } finally {
     if (activeTest === controller) activeTest = undefined
   }
@@ -573,7 +573,7 @@ async function testConnection() {
 function clearConnectionTest() {
   activeTest?.abort()
   activeTest = undefined
-  setTest('', '')
+  setTest('')
 }
 
 function openSettings() {

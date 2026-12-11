@@ -15,8 +15,9 @@
     <link rel="apple-touch-icon" href="/icons/icon-192.png" />
     <!-- ?v= 与 sw.js 的 CACHE 版本号保持同步：新版本号 = 新 URL，
          同时击穿 Service Worker 与 Cloudflare 的缓存，强制回源。 -->
-    <link rel="stylesheet" href="/tokens.css?v=11" />
-    <link rel="stylesheet" href="/styles.css?v=11" />
+    <link rel="stylesheet" href="/tokens.css?v=13" />
+    <link rel="stylesheet" href="/vendor/hex6-ui/89c74e2/hex6-ui.css" />
+    <link rel="stylesheet" href="/styles.css?v=13" />
   </head>
   <body>
     <div class="app">
@@ -117,7 +118,7 @@
       <footer class="foot" id="foot"></footer>
     </div>
 
-    <dialog id="settingsDialog" class="sheet">
+    <dialog id="settingsDialog" class="sheet" data-hex6-theme="dark">
       <form method="dialog" class="sheet-form" id="settingsForm">
         <div class="sheet-grab" aria-hidden="true"></div>
         <h2 class="sheet-title">设置</h2>
@@ -162,17 +163,17 @@
         </label>
 
         <div class="test-row">
-          <button id="testBtn" class="btn ghost small" type="button">测试连接</button>
-          <span id="testResult" class="test-result" role="status"></span>
+          <button id="testBtn" class="hex6-button hex6-button--secondary" type="button">测试连接</button>
+          <span id="testResult" class="hex6-status test-result" role="status"></span>
         </div>
 
         <div class="sheet-actions">
-          <button id="cancelSettings" class="btn ghost" type="button">取消</button>
-          <button class="btn primary" type="submit">保存</button>
+          <button id="cancelSettings" class="hex6-button hex6-button--secondary" type="button">取消</button>
+          <button class="hex6-button hex6-button--primary" type="submit">保存</button>
         </div>
       </form>
     </dialog>
 
-    <script type="module" src="/app.js?v=11"></script>
+    <script type="module" src="/app.js?v=13"></script>
   </body>
 </html>
