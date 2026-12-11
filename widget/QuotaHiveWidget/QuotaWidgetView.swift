@@ -95,6 +95,7 @@ struct QuotaWidgetView: View {
 
     private var isSchedule: Bool { card == .schedule }
     private var isComparison: Bool { card == .comparison }
+    private var isCompactComparison: Bool { isComparison && family == .systemSmall }
 
     private var channelCount: Int {
         switch family {
@@ -120,40 +121,52 @@ struct QuotaWidgetView: View {
     }
 
     private func header(showsPace: Bool) -> some View {
-        HStack(spacing: 5) {
-            BrandMark()
-            Text(card.title)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(paper)
-                .fixedSize()
-                .accessibilityAddTraits(.isHeader)
-                .help(entry.dataDate.map { "最早采集于 \($0.formatted())" } ?? "")
-            Spacer(minLength: 4)
-            if isComparison {
-                Text("剩余")
-                    .font(.system(size: 9))
-                    .foregroundStyle(paperDim)
+        VStack(alignment: .trailing, spacing: 2) {
+            HStack(spacing: 5) {
+                BrandMark()
+                Text(card.title)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(paper)
                     .fixedSize()
-            }
-            if showsPace {
-                HStack(spacing: 3) {
-                    Capsule().fill(accent).frame(width: 2, height: 9)
-                        .accessibilityHidden(true)
-                    Text("基准")
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 4)
+                if showsPace && !isCompactComparison {
+                    paceLegend
+                        .padding(.trailing, 4)
+                }
+                if entry.isStale {
+                    Text("缓存")
                         .font(.system(size: 9))
+                        .foregroundStyle(danger)
+                        .fixedSize()
+                        .help(entry.error ?? "")
+                }
+                if let date = entry.dataDate {
+                    let time = resetClock(date, from: date)
+                    Text(verbatim: time)
+                        .font(.system(size: 9, design: .monospaced))
                         .foregroundStyle(paperDim)
                         .fixedSize()
-                        .help("匀速消耗基准")
+                        .accessibilityLabel("本卡数据采集时间 \(time)")
+                        .help("本卡最早采集于 \(date.formatted())")
                 }
             }
-            if entry.isStale {
-                Text("缓存")
-                    .font(.system(size: 9))
-                    .foregroundStyle(danger)
-                    .fixedSize()
-                    .help(entry.error ?? "")
+            if showsPace && isCompactComparison {
+                paceLegend
             }
         }
+    }
+
+    private var paceLegend: some View {
+        HStack(spacing: 4) {
+            Capsule().fill(accent).frame(width: 2, height: 7)
+                .accessibilityHidden(true)
+            Text("基准")
+                .help("匀速消耗基准")
+        }
+        .font(.system(size: 9))
+        .foregroundStyle(paperDim)
+        .fixedSize()
     }
 
     @ViewBuilder
@@ -365,7 +378,7 @@ struct QuotaWidgetView: View {
     }
 
     private func quadrantView(_ quadrant: QuotaQuadrant) -> some View {
-        VStack(alignment: .leading, spacing: family == .systemLarge ? 10 : 6) {
+        VStack(alignment: .leading, spacing: isCompactComparison ? 4 : family == .systemLarge ? 10 : 6) {
             if let account = quadrant.rows.first?.account {
                 accountHeader(account)
                 ForEach(quadrant.rows) { row in
