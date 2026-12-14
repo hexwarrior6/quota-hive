@@ -4,14 +4,13 @@ import AppKit
 import SwiftUI
 
 @main
-final class QuotaHiveApp: NSObject, NSApplicationDelegate {
+final class QuotaHiveApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var settingsWindow: NSWindow?
 
     static func main() {
         let app = NSApplication.shared
         let delegate = QuotaHiveApp()
         app.delegate = delegate
-        app.setActivationPolicy(.regular)
         withExtendedLifetime(delegate) { app.run() }
     }
 
@@ -58,12 +57,35 @@ final class QuotaHiveApp: NSObject, NSApplicationDelegate {
     func application(_ application: NSApplication, open urls: [URL]) {
         let endpoint = (try? WidgetSettings.loadConfiguration())?.endpoint
         // 已经渲染的旧小组件可能仍会传入服务器地址。
-        guard urls.contains(where: { $0 == WidgetSettings.dashboardLink || $0 == endpoint }) else { return }
-        if let endpoint, NSWorkspace.shared.open(endpoint) { return }
-        showSettings()
+        if urls.contains(where: { $0 == WidgetSettings.dashboardLink || $0 == endpoint }) {
+            if let endpoint, NSWorkspace.shared.open(endpoint) {
+                if settingsWindow?.isVisible != true {
+                    DispatchQueue.main.async { NSApp.terminate(nil) }
+                }
+                return
+            }
+            showSettings()
+            return
+        }
+        if settingsWindow?.isVisible != true {
+            DispatchQueue.main.async { NSApp.terminate(nil) }
+        }
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        true
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        if (notification.object as? NSWindow) === settingsWindow {
+            DispatchQueue.main.async { NSApp.terminate(nil) }
+        }
     }
 
     @objc private func showSettings() {
+        if NSApp.activationPolicy() != .regular {
+            NSApp.setActivationPolicy(.regular)
+        }
         if settingsWindow == nil {
             let window = NSWindow(
                 contentRect: NSRect(x: 0, y: 0, width: 520, height: 400),
@@ -75,6 +97,7 @@ final class QuotaHiveApp: NSObject, NSApplicationDelegate {
             window.contentMinSize = NSSize(width: 440, height: 360)
             window.contentView = NSHostingView(rootView: ContentView())
             window.isReleasedWhenClosed = false
+            window.delegate = self
             window.center()
             settingsWindow = window
         }
