@@ -1,7 +1,7 @@
 // 只缓存应用外壳；/api/* 永远走网络，避免把额度数据缓存成过期值。
 // 版本号与 index.html 的 ?v= 保持同步：版本号 = 新 URL，
 // 新 cache 名让旧缓存整体失效，SHELL 预缓存带版本 URL 保证离线可用。
-const V = '13'
+const V = '14'
 const CACHE_PREFIX = 'quota-hive-shell-v'
 const CACHE = `${CACHE_PREFIX}${V}`
 const SHELL = [

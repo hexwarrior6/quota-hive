@@ -204,6 +204,8 @@ function formatAgo(iso) {
 function renderWindow(w) {
   const used = w.usedPercent
   const remaining = 100 - used
+  const remainingPct = Math.round(remaining)
+  const usedPct = 100 - remainingPct
 
   const pace = pacePercent(w)
 
@@ -216,12 +218,13 @@ function renderWindow(w) {
 
   const bar = el('div', { class: 'bar' }, [fill])
   if (pace !== null) {
+    const paceUsedPct = Math.round(pace)
     // 基准线标在「匀速消耗到此刻本应到达的边界」：从右边缘量 pace%。
     bar.append(
       el('span', {
         class: 'bar-pace',
         style: `right:${pace}%`,
-        title: `匀速基准 ${Math.round(pace)}%`,
+        title: `匀速基准剩余 ${100 - paceUsedPct}%（已用 ${paceUsedPct}%）`,
       }),
     )
   }
@@ -236,14 +239,14 @@ function renderWindow(w) {
   return el('div', { class: 'window' }, [
     el('div', { class: 'window-head' }, [
       el('span', { class: 'window-kind', text: w.label || KIND_LABEL[w.kind] || w.kind }),
-      el('span', { class: 'window-pct' }, [
-        String(Math.round(used)),
+      el('span', { class: 'window-pct', 'aria-label': `剩余 ${remainingPct}%` }, [
+        String(remainingPct),
         el('span', { class: 'unit', text: '%' }),
       ]),
     ]),
     bar,
     el('div', { class: 'window-meta' }, [
-      el('span', { text: `剩余 ${Math.round(remaining)}%` }),
+      el('span', { text: `已用 ${usedPct}%` }),
       reset,
     ]),
   ])
