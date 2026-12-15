@@ -1,9 +1,11 @@
 import { beforeEach, describe, it } from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 import { collect } from '../src/collectors/index.js'
+import { createPluginRegistry } from '../src/plugins.js'
 import { collectSenseNova, parseSenseNovaPools } from '../plugins/sensenova/index.js'
 import { loadAccounts } from '../src/config.js'
 import { resetSenseNovaAuthCache } from '../plugins/sensenova/auth.js'
@@ -194,6 +196,90 @@ describe('collectSenseNova', () => {
         if (v !== undefined) process.env[k] = v
         else delete process.env[k]
       }
+    }
+  })
+
+  it('refresh_token 轮换走 unscopedFetch，不受单账号超时信号中止影响', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'qh-sensenova-unscoped-'))
+    const tokenFile = path.join(dir, 'token.json')
+    const savedFile = process.env['SENSENOVA_TOKEN_FILE']
+    process.env['SENSENOVA_TOKEN_FILE'] = tokenFile
+    resetSenseNovaAuthCache()
+    writeFileSync(
+      tokenFile,
+      JSON.stringify({ refresh_token: 'r1', access_token: 'expired', expires_at: Date.now() - 1000 }),
+    )
+
+    try {
+      const registry = await createPluginRegistry()
+      const controller = new AbortController()
+      let refreshUrl = ''
+      let poolUrl = ''
+      let refreshAborted = false
+
+      let refreshCount = 0
+      const scopedFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+        poolUrl = String(input)
+        const sig = init?.signal
+        if (sig?.aborted) throw new Error('scoped aborted')
+        return new Response(
+          JSON.stringify({
+            pools: [
+              {
+                pool_type: 'default',
+                name: '通用积分池',
+                window_5h: { limit: '120000', used: '0', reset_at: '1794703716' },
+                window_7d: { limit: '1200000', used: '0', reset_at: '1795074516' },
+              },
+            ],
+          }),
+          { status: 200 },
+        )
+      }) as typeof fetch
+
+      const unscopedFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+        refreshCount++
+        refreshUrl = String(input)
+        // 即便单账号 signal 中途 abort，refresh 请求本身的信号也未被连带中止
+        controller.abort()
+        refreshAborted = Boolean(init?.signal?.aborted)
+        return new Response(
+          JSON.stringify({
+            access_token: 'access-rotated',
+            refresh_token: 'r2',
+            expires_in: 10800,
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        )
+      }) as typeof fetch
+
+      const first = await registry.collect(
+        account({ id: 'sensenova-main', credentialEnv: 'SENSENOVA', params: { poolFilter: 'default' } }),
+        (input, init) => scopedFetch(input, { ...init, signal: controller.signal }),
+        unscopedFetch,
+      )
+
+      assert.match(refreshUrl, /oauth2\/token$/)
+      assert.match(poolUrl, /pool-usage$/)
+      assert.equal(refreshAborted, false)
+      assert.equal(first.status, 'error')
+      assert.match(first.message ?? '', /scoped aborted/)
+      const persisted = JSON.parse(readFileSync(tokenFile, 'utf8')) as { refresh_token: string }
+      assert.equal(persisted.refresh_token, 'r2')
+
+      // 下一次采集直接复用刚轮换成功的 access_token，不再重复消耗 r2
+      const second = await registry.collect(
+        account({ id: 'sensenova-main', credentialEnv: 'SENSENOVA', params: { poolFilter: 'default' } }),
+        scopedFetch,
+        unscopedFetch,
+      )
+      assert.equal(second.status, 'ok')
+      assert.equal(refreshCount, 1)
+    } finally {
+      if (savedFile !== undefined) process.env['SENSENOVA_TOKEN_FILE'] = savedFile
+      else delete process.env['SENSENOVA_TOKEN_FILE']
+      resetSenseNovaAuthCache()
+      rmSync(dir, { recursive: true, force: true })
     }
   })
 })

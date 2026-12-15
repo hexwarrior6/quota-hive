@@ -127,4 +127,48 @@ describe('sensenova-auth', () => {
       })) as unknown as typeof fetch
     await assert.rejects(() => refreshSenseNovaToken(fake), /invalid_grant|refresh token expired/)
   })
+
+  it('续期请求自带 AbortSignal 超时保护', async () => {
+    writeFileSync(process.env['SENSENOVA_TOKEN_FILE']!, JSON.stringify({ refresh_token: 'r1' }))
+    let seenSignal: AbortSignal | undefined
+    const fake = (async (_url: string, init: RequestInit) => {
+      seenSignal = init.signal ?? undefined
+      return tokenResponse()
+    }) as unknown as typeof fetch
+    await refreshSenseNovaToken(fake)
+    assert.ok(seenSignal instanceof AbortSignal)
+    assert.equal(seenSignal.aborted, false)
+  })
+
+  it('外部重新注入覆盖凭据文件后，无需重启即可感知新 token', async () => {
+    const file = process.env['SENSENOVA_TOKEN_FILE']!
+    writeFileSync(file, JSON.stringify({ refresh_token: 'dead' }))
+    const failFetch = (async () =>
+      new Response(JSON.stringify({ error: 'invalid_grant' }), {
+        status: 400,
+        headers: { 'content-type': 'application/json' },
+      })) as unknown as typeof fetch
+    await assert.rejects(() => getSenseNovaAccessToken(failFetch), /invalid_grant/)
+
+    // 模拟另一进程通过 npm run sensenova:token 原子替换凭据文件（新 inode / mtime）
+    const tmp = join(dir, 'seed.json')
+    writeFileSync(
+      tmp,
+      JSON.stringify({
+        refresh_token: 'fresh-r2',
+        access_token: 'fresh-access-from-disk',
+        expires_at: Date.now() + 3_600_000,
+      }),
+    )
+    const { renameSync } = await import('node:fs')
+    renameSync(tmp, file)
+
+    let calls = 0
+    const okFetch = (async () => {
+      calls++
+      return tokenResponse()
+    }) as unknown as typeof fetch
+    assert.equal(await getSenseNovaAccessToken(okFetch), 'fresh-access-from-disk')
+    assert.equal(calls, 0)
+  })
 })

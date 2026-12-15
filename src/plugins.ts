@@ -42,7 +42,11 @@ export type PluginRegistry = {
   /** 校验单个账号是否满足对应插件的参数约束。 */
   validateAccount: (account: AccountConfig) => void
   /** 执行账号采集并补齐插件元数据（platformName / monogram）。 */
-  collect: (account: AccountConfig, fetchImpl?: typeof fetch) => Promise<QuotaSnapshot>
+  collect: (
+    account: AccountConfig,
+    fetchImpl?: typeof fetch,
+    unscopedFetchImpl?: typeof fetch,
+  ) => Promise<QuotaSnapshot>
   /** 当前扫描目录的最晚 mtime（用于服务端自动感知目录变更）。 */
   dirsSignature: () => string
 }
@@ -322,13 +326,17 @@ export async function createPluginRegistry(customDirs?: string[]): Promise<Plugi
       }
       validateParamsWithSchema(account.params, loaded.manifest.params, `账号 "${account.id}"`)
     },
-    async collect(account: AccountConfig, fetchImpl: typeof fetch = fetch): Promise<QuotaSnapshot> {
+    async collect(
+      account: AccountConfig,
+      fetchImpl: typeof fetch = fetch,
+      unscopedFetchImpl?: typeof fetch,
+    ): Promise<QuotaSnapshot> {
       const loaded = map.get(account.collector)
       if (!loaded) {
         const available = [...map.keys()].join(' / ') || '无已加载插件'
         throw new Error(`未知 collector "${account.collector}"（可用：${available}）`)
       }
-      const ctx = createProviderContext(account, loaded.manifest, { fetchImpl })
+      const ctx = createProviderContext(account, loaded.manifest, { fetchImpl, unscopedFetchImpl })
       const snap = await loaded.plugin.collect(account, ctx)
       return {
         ...snap,

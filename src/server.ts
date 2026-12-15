@@ -172,10 +172,14 @@ async function main(): Promise<void> {
     ? (JSON.parse(readFileSync(fixturePath, 'utf8')) as QuotaSnapshot)
     : null
 
-  const quotaCache = createQuotaCache((account, signal) => registry.collect(account, (input, init) => {
-    const callerSignal = init?.signal ?? (input instanceof Request ? input.signal : undefined)
-    return fetch(input, { ...init, signal: callerSignal ? AbortSignal.any([signal, callerSignal]) : signal })
-  }), {
+  const quotaCache = createQuotaCache((account, signal) => registry.collect(
+    account,
+    (input, init) => {
+      const callerSignal = init?.signal ?? (input instanceof Request ? input.signal : undefined)
+      return fetch(input, { ...init, signal: callerSignal ? AbortSignal.any([signal, callerSignal]) : signal })
+    },
+    fetch,
+  ), {
     onHit: (key, ageMs) => console.log(`  ↳ cache hit ${key}（${Math.round(ageMs / 1000)}s 前采集）`),
   })
 

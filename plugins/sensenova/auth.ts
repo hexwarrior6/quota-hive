@@ -4,13 +4,14 @@
 // 但 /oauth2/token 的授权码响应其实带 refresh_token（scope 含 offline_access），
 // 只是控制台前端丢弃了。一次性从浏览器登录流程里截获 refresh_token 后，
 // 就能纯 HTTP 每 3 小时换新，无需再开浏览器。
-import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, resolve } from 'node:path'
 
 const DEFAULT_ENDPOINT = 'https://platform.sensenova.cn/oauth2/token'
 const CLIENT_ID = 'nova'
 const EXPIRY_SKEW_MS = 5 * 60 * 1000
+const REFRESH_TIMEOUT_MS = 15_000
 
 export interface SenseNovaTokenFile {
   refresh_token: string
@@ -21,10 +22,21 @@ export interface SenseNovaTokenFile {
 }
 
 let cached: SenseNovaTokenFile | null | undefined
+let cachedPath: string | null = null
+let cachedDiskSig: string | null = null
 let inflight: Promise<string | null> | null = null
 
 export function senseNovaTokenFilePath(): string {
   return process.env['SENSENOVA_TOKEN_FILE'] ?? resolve(homedir(), '.config/quotahive/sensenova-token.json')
+}
+
+function fileSignature(path: string): string | null {
+  try {
+    const st = statSync(path, { bigint: true })
+    return `${st.ino}:${st.mtimeNs}:${st.size}`
+  } catch {
+    return null
+  }
 }
 
 function readTokenFile(path: string): SenseNovaTokenFile | null {
@@ -52,8 +64,13 @@ function writeTokenFile(path: string, data: SenseNovaTokenFile): void {
 }
 
 function load(): SenseNovaTokenFile | null {
-  if (cached !== undefined) return cached
-  const fromFile = readTokenFile(senseNovaTokenFilePath())
+  const path = senseNovaTokenFilePath()
+  const sig = fileSignature(path)
+  if (cached !== undefined && cachedPath === path && cachedDiskSig === sig) return cached
+
+  cachedPath = path
+  cachedDiskSig = sig
+  const fromFile = sig !== null ? readTokenFile(path) : null
   if (fromFile) {
     cached = fromFile
     return cached
@@ -81,6 +98,7 @@ async function doRefresh(fetchImpl: typeof fetch): Promise<string | null> {
       client_id: CLIENT_ID,
       refresh_token: current.refresh_token,
     }),
+    signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS),
   })
   const text = await res.text()
   let body: Record<string, unknown> | null = null
@@ -110,11 +128,14 @@ async function doRefresh(fetchImpl: typeof fetch): Promise<string | null> {
     ...(typeof body?.['scope'] === 'string' ? { scope: body['scope'] } : {}),
   }
   cached = next
+  const tokenPath = senseNovaTokenFilePath()
   try {
-    writeTokenFile(senseNovaTokenFilePath(), next)
+    writeTokenFile(tokenPath, next)
+    cachedPath = tokenPath
+    cachedDiskSig = fileSignature(tokenPath)
   } catch (err) {
     console.warn(
-      `[sensenova-auth] refresh_token 已轮换但写入 ${senseNovaTokenFilePath()} 失败：` +
+      `[sensenova-auth] refresh_token 已轮换但写入 ${tokenPath} 失败：` +
         `${err instanceof Error ? err.message : String(err)}；重启后需重新注入`,
     )
   }
@@ -145,5 +166,7 @@ export function hasSenseNovaRefreshToken(): boolean {
 /** 测试用：清空模块内缓存。 */
 export function resetSenseNovaAuthCache(): void {
   cached = undefined
+  cachedPath = null
+  cachedDiskSig = null
   inflight = null
 }

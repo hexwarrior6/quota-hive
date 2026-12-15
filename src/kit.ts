@@ -52,6 +52,8 @@ export type ProviderMeta = {
 
 export type ProviderContext = {
   fetch: typeof fetch
+  /** 不随单账号采集超时信号一同中止的 fetch（用于 refresh_token 轮换等不可半途废弃的状态写操作）。 */
+  unscopedFetch: typeof fetch
   now: Date
   checkedAt: string
   /** 若账号配置了 fixture，读取并解析 JSON；否则返回 null。 */
@@ -96,15 +98,17 @@ export const clampPercent = (v: number): number =>
 export function createProviderContext(
   account: AccountConfig,
   manifest: Pick<ProviderManifest, 'id' | 'name' | 'monogram' | 'platform' | 'credential'>,
-  options: { fetchImpl?: typeof fetch; now?: Date } = {},
+  options: { fetchImpl?: typeof fetch; unscopedFetchImpl?: typeof fetch; now?: Date } = {},
 ): ProviderContext {
   const now = options.now ?? new Date()
   const checkedAt = now.toISOString()
   const fetchImpl = options.fetchImpl ?? fetch
+  const unscopedFetchImpl = options.unscopedFetchImpl ?? fetchImpl
   const platform = manifest.platform || manifest.id
 
   return {
     fetch: fetchImpl,
+    unscopedFetch: unscopedFetchImpl,
     now,
     checkedAt,
     readFixture<T = unknown>(): T | null {

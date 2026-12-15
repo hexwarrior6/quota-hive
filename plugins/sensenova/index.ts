@@ -122,12 +122,12 @@ async function runCollect(account: AccountConfig, ctx: ProviderContext): Promise
       const authErrors: string[] = []
 
       try {
-        const auto = await getSenseNovaAccessToken(ctx.fetch)
+        const auto = await getSenseNovaAccessToken(ctx.unscopedFetch)
         if (auto) {
           candidates.push({
             label: 'refresh_token 自动续期',
             value: auto,
-            renew: () => refreshSenseNovaToken(ctx.fetch),
+            renew: () => refreshSenseNovaToken(ctx.unscopedFetch),
           })
         }
       } catch (err) {
